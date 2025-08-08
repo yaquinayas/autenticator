@@ -1,0 +1,18 @@
+# Ignorar directorio donde Rust guarda los archivos compilados
+/target/
+
+# Ignorar binarios generados
+**/*.rs.bk
+**/*.exe
+**/*.dll
+**/*.so
+**/*.dylib
+
+# Archivos de dependencias y build
+Cargo.lock
+
+# Archivos de logs, temporales y sistema
+*.log
+*.tmp
+*.swp
+.DS_Store

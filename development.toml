@@ -1,0 +1,11 @@
+# development.toml
+service_name = "mi_servicio"
+host = "127.0.0.1"
+port = 8080
+address ="127.0.0.1:8080"
+log_level = "debug"
+jwt_secret = "super-secret-key"
+
+[database]
+url = "postgres://yefersonquinayas:password@localhost/auth_db"
+pool_size = 10

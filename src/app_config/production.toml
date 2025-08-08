@@ -1,0 +1,9 @@
+service_name = "user-service"
+host = "0.0.0.0"
+port = 8080
+log_level = "info"
+jwt_secret = "supersecret_production"
+
+[database]
+url = "postgres://user:password@db:5432/proddb"
+pool_size = 10
