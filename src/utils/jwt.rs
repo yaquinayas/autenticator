@@ -1,19 +1,31 @@
-use jsonwebtoken::{encode, Header,EncodingKey};
-use std::env;
+use jsonwebtoken::{encode, decode, Header, Algorithm, Validation, EncodingKey, DecodingKey};
+use serde::{Deserialize, Serialize};
 use chrono::{Utc, Duration};
 
-use crate::models::user::Claims;
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Claims {
+    pub email: String,
+    pub sub: String,
+    pub exp: usize,
+}
 
-pub fn create_jwt(username: &str) -> Result<String, jsonwebtoken::errors::Error> {
-    let secret = env::var("JWT_SECRET").expect("JWT_SECRET must be set");
-
-    let expiration = Utc::now()
-        .checked_add_signed(Duration::minutes(60))
-        .expect("valid timestamp")
-        .timestamp() as usize;
+pub fn create_jwt(secret: &str, user_id: &str, email:&str, expire_seconds:i64) -> Result<String, jsonwebtoken::errors::Error> {
+    let exp = (Utc::now()+ Duration::seconds(expire_seconds)).timestamp() as usize;
+    
     let claims = Claims {
-        sub: username.to_owned(),
-        exp: expiration,
+        email: email.to_string(),
+        sub: user_id.to_string(),
+        exp,
     };
-    encode(&Header::default(), &claims, &EncodingKey::from_secret(secret.as_ref()))
+    encode(&Header::new(Algorithm::HS256), &claims, &EncodingKey::from_secret(secret.as_ref()))
+
+}
+
+pub fn verify_jwt(secret: &str, token: &str)-> Result<Claims, jsonwebtoken::errors::Error> {
+    let token_data =decode::<Claims>(
+        token,
+        &DecodingKey::from_secret(secret.as_ref()),
+        &Validation::new(Algorithm::HS256),
+    )?;
+    Ok(token_data.claims)
 }

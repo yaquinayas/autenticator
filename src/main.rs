@@ -1,33 +1,38 @@
 //mod app_config;
 mod handlers;
 mod routes;
+mod db;
 mod config;
 mod models;
 mod utils;
 
 use actix_web::{App, HttpServer,web};
-use dotenv::dotenv;
-use std::env;
-use crate::routes::auth::auth_routes;
-//use config::AppConfig;
+use config::AppConfig;
+use crate::db::db::init_pool;
+use tracing::subscriber;
+
 
 #[actix_web::main]
 async fn main() -> std::io::Result<()> {
-    //let cfg = AppConfig::load_config().expect("Failed to load configuration");
-    dotenv().ok();
-    let port_str = std::env::var("PORT").unwrap_or_else(|_| "8080".to_string());
-    let port: u16 = port_str.parse().expect("PORT must be a valid number");
-    println!(
-        "Starting server on http://localhost:{}",
-        port
-    );
     
+    tracing_subscriber::fmt::init();
+    let cfg = AppConfig::from_env();
+    println!("Service: running on {}:{}", cfg.app_host, cfg.app_port);
+    
+    let pool = init_pool(&cfg.database_url).await.expect("Failed to create database pool");
+    
+    let app_cfg = cfg.clone();
+    let pool_data = web::Data::new(pool);
+    let cfg_data = web::Data::new(app_cfg);
+
     HttpServer::new(move|| {
         App::new()
+            .app_data(pool_data.clone())
+            .app_data(cfg_data.clone())
+            .configure(routes::init)
             
-            .configure(auth_routes)
     })
-    .bind(("127.0.0.1",port))?
+    .bind((cfg.app_host.as_str(), cfg.app_port))?
     .run()
     .await
 }
