@@ -5,6 +5,7 @@ mod db;
 mod config;
 mod models;
 mod utils;
+mod middleware;
 
 use actix_web::{App, HttpServer,web};
 use config::AppConfig;

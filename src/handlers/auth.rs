@@ -1,13 +1,20 @@
 
 use actix_web::error::ErrorInternalServerError;
-use actix_web::{post, web, HttpResponse, Responder};
+use actix_web::{post, get, web, HttpResponse, Responder};
 use sqlx::PgPool;
 use uuid::Uuid;
+use serde_json::json;
 
 use crate::models::user::User;
 use crate::models::auth::{LoginRequest, AuthResponse, RegisterRequest};
 use crate::utils::{jwt::create_jwt, hash::verify_password, hash::hash_password};
 use crate::config::AppConfig;
+use crate::middleware::auth::AuthUser;
+
+#[get("/me")]
+pub async fn me(user: AuthUser) -> impl Responder {
+    HttpResponse::Ok().json(user)
+}
 
 #[post("/register")]
 pub async fn register(
@@ -17,16 +24,21 @@ pub async fn register(
 )->Result<impl Responder, actix_web::Error>{
     
     let req = payload.into_inner();
-    let existing: Option<(i64,)>=sqlx::query_as("SELECT 1 FROM users WHERE email = $1")
+    tracing::info!(email = %req.email, "Intento de registro");
+
+    let existing: Option<(i32,)>=sqlx::query_scalar("SELECT 1 FROM users WHERE email = $1")
         .bind(&req.email)
         .fetch_optional(pool.get_ref())
         .await
         .map_err(|e|{
-            eprintln!("Database error: {}", e);
+            tracing::error!(error = %e, "Error consultando usuario existente");
             ErrorInternalServerError("Database query failed")
         })?;
         if existing.is_some() {
-            return Ok(HttpResponse::BadRequest().body("Email already registered"));
+            return Ok(HttpResponse::BadRequest().json(json!({
+                "code":"user_exists",
+                "message":"User with this email already exists"
+            })));
         } 
         let pw_hash = match hash_password(&req.password){
             Ok(hash) => hash,
@@ -90,3 +102,4 @@ pub async fn login(
     }
        
 }
+

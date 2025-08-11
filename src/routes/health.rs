@@ -1,7 +1,6 @@
 use actix_web::web;
-use crate::handlers::health;
+use crate::handlers::health::ping;
 
-pub fn routes() -> actix_web::Scope {
-    web::scope("")
-        .route("/ping", web::get().to(health::ping))
-}
+pub fn config(cfg: &mut web::ServiceConfig) {
+    cfg.service(ping);
+ }

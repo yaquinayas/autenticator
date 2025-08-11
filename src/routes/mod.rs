@@ -9,5 +9,10 @@ pub fn init(cfg: &mut web::ServiceConfig) {
         web::scope("/auth")
             .configure(auth::config)
     );
+    cfg.service(
+        web::scope("/health")
+            .configure(health::config)
+    );
+    
     
 }

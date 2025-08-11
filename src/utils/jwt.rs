@@ -18,10 +18,10 @@ pub fn create_jwt(secret: &str, user_id: &str, email:&str, expire_seconds:i64) -
         exp,
     };
     encode(&Header::new(Algorithm::HS256), &claims, &EncodingKey::from_secret(secret.as_ref()))
-
+    
 }
 
-pub fn verify_jwt(secret: &str, token: &str)-> Result<Claims, jsonwebtoken::errors::Error> {
+pub fn decode_jwt(secret: &str, token: &str)-> Result<Claims, jsonwebtoken::errors::Error> {
     let token_data =decode::<Claims>(
         token,
         &DecodingKey::from_secret(secret.as_ref()),
