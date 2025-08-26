@@ -10,6 +10,7 @@ use crate::config::AppConfig;
 pub struct AuthUser{
     pub user_id: String,
     pub email: String,
+    pub role_id: Vec<String>,
 }
 
 impl FromRequest for AuthUser {
@@ -35,7 +36,9 @@ impl FromRequest for AuthUser {
             Ok(claims) => {
                 ready(Ok(AuthUser{
                     user_id: claims.sub,
+                    role_id: claims.perms,
                     email: claims.email,
+                    
                 }))
             }
             Err(_) => ready(Err(actix_web::error::ErrorUnauthorized("Invalid or expired token"))),

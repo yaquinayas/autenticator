@@ -7,14 +7,16 @@ pub struct Claims {
     pub email: String,
     pub sub: String,
     pub exp: usize,
+    pub perms: Vec<String>,
 }
 
-pub fn create_jwt(secret: &str, user_id: &str, email:&str, expire_seconds:i64) -> Result<String, jsonwebtoken::errors::Error> {
+pub fn create_jwt(secret: &str, user_id: &str, perms:&[String], email:&str, expire_seconds:i64) -> Result<String, jsonwebtoken::errors::Error> {
     let exp = (Utc::now()+ Duration::seconds(expire_seconds)).timestamp() as usize;
     
     let claims = Claims {
         email: email.to_string(),
         sub: user_id.to_string(),
+        perms: perms.to_vec(),
         exp,
     };
     encode(&Header::new(Algorithm::HS256), &claims, &EncodingKey::from_secret(secret.as_ref()))

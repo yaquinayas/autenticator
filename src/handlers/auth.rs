@@ -1,6 +1,6 @@
 
 use actix_web::error::ErrorInternalServerError;
-use actix_web::{post, get, web, HttpResponse, Responder};
+use actix_web::{get, post, web, Error, HttpResponse, Responder};
 use sqlx::PgPool;
 use uuid::Uuid;
 use serde_json::json;
@@ -10,6 +10,7 @@ use crate::models::auth::{LoginRequest, AuthResponse, RegisterRequest};
 use crate::utils::{jwt::create_jwt, hash::verify_password, hash::hash_password};
 use crate::config::AppConfig;
 use crate::middleware::auth::AuthUser;
+use crate::repository::rbac;
 
 #[get("/me")]
 pub async fn me(user: AuthUser) -> impl Responder {
@@ -45,25 +46,55 @@ pub async fn register(
             Err(_) => return Ok(HttpResponse::InternalServerError().finish()),
         };
         let id = Uuid::new_v4();
-        let res = sqlx::query("INSERT INTO users (id, email, password_hash) VALUES ($1, $2, $3)")
+        let mut tx = pool.begin().await.map_err(|e|{
+            tracing::error!(error = %e, "Error starting transaction");
+            ErrorInternalServerError("Database transaction failed")
+        })?;
+
+        sqlx::query("INSERT INTO users (id, email, password_hash) VALUES ($1, $2, $3)")
             .bind(id)
             .bind(&req.email)
             .bind(&pw_hash)
-            .execute(pool.get_ref())
-            .await;
+            .execute(&mut *tx)
+            .await
+            .map_err(|e|{
+                tracing::error!(error = %e, "Error inserting user");
+                ErrorInternalServerError("Database insert failed")
+            })?;
+            let role_id: (Uuid,) = sqlx::query_as("SELECT id FROM roles WHERE name = 'user'")
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(|e| {
+                    tracing::error!(error = %e, "Error fetching default role");
+                    ErrorInternalServerError("Fetching default role failed")
+            })?;
+            sqlx::query("INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2)")
+                .bind(id)
+                .bind(role_id.0)
+                .execute(&mut *tx)
+                .await
+                .map_err(|_| ErrorInternalServerError("Assigning default role failed"))?;
+            tx.commit().await.map_err(|e|{
+                tracing::error!(error = %e, "Error committing transaction");
+                ErrorInternalServerError("Database commit failed")
+            })?;
 
-        match res {
-            Ok(_) =>  Ok(HttpResponse::Ok().json({AuthResponse
-                {token: create_jwt(
-                    &cfg.jwt_secret, 
-                    &id.to_string(), 
-                    &req.email, 
-                    cfg.jwt_expiration_seconds).unwrap()}})),
-        Err(e)=> {
-                eprintln!("Database error: {}", e);
-                Ok(HttpResponse::InternalServerError().finish())
-            }
-        }
+            let perms = rbac::get_permission_for_user(pool.get_ref(), &id)
+                .await
+                .map_err(|e| {
+                    tracing::error!(error = %e, "rbac fetch");
+                    actix_web::error::ErrorInternalServerError("RBAC fetch")
+                })?;
+
+        Ok(HttpResponse::Ok().json(AuthResponse{
+            token: create_jwt(
+                &cfg.jwt_secret, 
+                &id.to_string(),
+                &perms, 
+                &req.email, 
+                cfg.jwt_expiration_seconds,
+            ).unwrap(),
+        }))
             
 
 }
@@ -74,6 +105,7 @@ pub async fn login(
     cfg:web::Data<AppConfig>,
     payload:web::Json<LoginRequest>,
 ) -> Result <impl Responder,actix_web::Error>{
+    tracing::info!("Login attempt");
     let req = payload.into_inner();
     let row: Option<User> = sqlx::query_as::<_, User>(
         "SELECT id, email, password_hash, created_at FROM users WHERE email = $1"
@@ -93,7 +125,16 @@ pub async fn login(
     if !verify_password(&req.password, &user.password_hash) {
         return Ok(HttpResponse::Unauthorized().body("Invalid email or password"));
     }
-    match create_jwt(&cfg.jwt_secret, &user.id.to_string(), &user.email, cfg.jwt_expiration_seconds) {
+
+    let perms = rbac::get_permission_for_user(pool.get_ref(), &user.id)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "rbac fetch");
+            actix_web::error::ErrorInternalServerError("RBAC fetch")
+        })?;
+
+
+    match create_jwt(&cfg.jwt_secret, &user.id.to_string(),&perms, &user.email, cfg.jwt_expiration_seconds) {
         Ok(token) => {
             return Ok(HttpResponse::Ok().json(AuthResponse { token }));
         }
