@@ -1,6 +1,6 @@
 # Ignorar directorio donde Rust guarda los archivos compilados
 /target/
-
+/keys/
 # Ignorar binarios generados
 **/*.rs.bk
 **/*.exe

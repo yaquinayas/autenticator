@@ -1,1 +1,12 @@
 Implement pool connections in db.rs for support more connections
+1.	Gestión de Roles y Permisos
+	•	Endpoints para crear roles, asignar roles a usuarios y agregar permisos.
+	•	Eso permite que otro microservicio (ej: “admin”) pueda configurar roles sin tocar el código.
+	2.	Refresh Tokens y Logout
+	•	Ahora mismo los JWT expiran y el usuario tendría que volver a loguearse.
+	•	Podemos implementar refresh tokens (almacenados en BD/Redis) para sesiones largas.
+	3.	Auditoría / Logs de acceso
+	•	Registrar intentos de login, cambios de contraseña, asignación de roles.
+	•	Escalable porque centraliza la trazabilidad de seguridad.
+	4.	Recuperación de contraseña / gestión de credenciales
+	•	Flujo de reset vía correo o token temporal.

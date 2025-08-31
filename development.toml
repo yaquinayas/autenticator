@@ -6,6 +6,12 @@ address ="127.0.0.1:8080"
 log_level = "debug"
 jwt_secret = "super_secret_key"
 
+[jwt_keys]
+private_pem_path = "keys/private.pem"
+public_pem_path  = "keys/public.pem"
+kid              = "authservice-key-1"
+alg              = "RS256"
+
 [database]
 url = "postgres://yefersonquinayas:password@localhost/auth_db"
 pool_size = 10

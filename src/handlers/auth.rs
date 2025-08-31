@@ -7,7 +7,7 @@ use serde_json::json;
 
 use crate::models::user::User;
 use crate::models::auth::{LoginRequest, AuthResponse, RegisterRequest};
-use crate::utils::{jwt::create_jwt, hash::verify_password, hash::hash_password};
+use crate::utils::{jwt::create_jwt_rs256,jwt::current_jwks, hash::verify_password, hash::hash_password};
 use crate::config::AppConfig;
 use crate::middleware::auth::AuthUser;
 use crate::repository::rbac;
@@ -87,12 +87,12 @@ pub async fn register(
                 })?;
 
         Ok(HttpResponse::Ok().json(AuthResponse{
-            token: create_jwt(
-                &cfg.jwt_secret, 
+            token: create_jwt_rs256(
+                &cfg, 
                 &id.to_string(),
-                &perms, 
                 &req.email, 
-                cfg.jwt_expiration_seconds,
+                &perms,
+                
             ).unwrap(),
         }))
             
@@ -134,7 +134,7 @@ pub async fn login(
         })?;
 
 
-    match create_jwt(&cfg.jwt_secret, &user.id.to_string(),&perms, &user.email, cfg.jwt_expiration_seconds) {
+    match create_jwt_rs256(&cfg, &user.id.to_string(), &user.email, &perms) {
         Ok(token) => {
             return Ok(HttpResponse::Ok().json(AuthResponse { token }));
         }
@@ -143,4 +143,10 @@ pub async fn login(
     }
        
 }
+
+#[get("/.well-known/jwks.json")]
+pub async fn jwks() -> impl Responder {
+    HttpResponse::Ok().json(current_jwks())
+}
+
 

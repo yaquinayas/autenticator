@@ -2,7 +2,7 @@ use actix_web::{web, dev::Payload, HttpRequest, Error, FromRequest};
 use futures::future::{ready, Ready};
 use serde::{Deserialize, Serialize};
 
-use crate::utils::jwt::decode_jwt;
+use crate::utils::jwt::verify_jwt_rs256;
 use crate::config::AppConfig;
 
 
@@ -31,13 +31,13 @@ impl FromRequest for AuthUser {
             Some(t) => t,
             None => return ready(Err(actix_web::error::ErrorUnauthorized("Invalid Authorization header format"))),
         };
-
-        match decode_jwt(&cfg.jwt_secret, token){
+        tracing::info!("Verifying token: {}", token);
+        match verify_jwt_rs256(token){
             Ok(claims) => {
                 ready(Ok(AuthUser{
-                    user_id: claims.sub,
-                    role_id: claims.perms,
-                    email: claims.email,
+                    user_id: claims.claims.sub,
+                    role_id: claims.claims.perms,
+                    email: claims.claims.email
                     
                 }))
             }

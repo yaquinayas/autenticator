@@ -12,6 +12,7 @@ use actix_web::{App, HttpServer,web};
 use config::AppConfig;
 use crate::db::db::init_pool;
 use tracing::subscriber;
+use utils::jwt::init_keys;
 
 
 #[actix_web::main]
@@ -19,6 +20,10 @@ async fn main() -> std::io::Result<()> {
     
     tracing_subscriber::fmt::init();
     let cfg = AppConfig::from_env();
+    if let Err(e) = init_keys(&cfg) {
+        eprintln!("Failed to init JWT keys: {e}");
+        std::process::exit(1);
+    }
     println!("Service: running on {}:{}", cfg.app_host, cfg.app_port);
     
     let pool = init_pool(&cfg.database_url).await.expect("Failed to create database pool");
@@ -26,6 +31,8 @@ async fn main() -> std::io::Result<()> {
     let app_cfg = cfg.clone();
     let pool_data = web::Data::new(pool);
     let cfg_data = web::Data::new(app_cfg);
+    
+    
 
     HttpServer::new(move|| {
         App::new()
