@@ -14,7 +14,7 @@ jsonwebtoken = { version = "9.3.1", default-features = false, features = ["use_p
 argon2 = "0.5.3"
 uuid = { version = "1", features = ["v4", "serde"] }
 tokio = { version = "1.47.1", features = ["full"] }
-sqlx = {version = "0.8", features=["runtime-tokio","postgres","uuid", "macros","chrono"]}
+sqlx = {version = "0.8", features=["runtime-tokio","postgres","uuid", "macros","chrono", "tls-native-tls"]}
 actix-rt = "2.10.0"
 chrono = {version = "0.4", features = ["serde"] }
 tracing = "0.1"

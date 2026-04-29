@@ -37,7 +37,7 @@ impl AppConfig  {
         )},
         //jwt_secret: env::var("JWT_SECRET").expect("JWT_SECRET must be set"),
         jwt_expiration_seconds: env::var("JWT_EXP_SECONDS").unwrap_or_else(|_|"3600".into()).parse().expect("JWT_EXPIRATION must be a number"),
-        service_name: env::var("SERVICE_NAME").unwrap_or_else(|_|"auth_service".into()),
+        service_name: env::var("SERVICE_NAME").unwrap_or_else(|_|"authService".into()),
         }
     }
     

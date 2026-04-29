@@ -9,10 +9,14 @@
 **/*.dylib
 
 # Archivos de dependencias y build
-Cargo.lock
+#Cargo.lock
 
 # Archivos de logs, temporales y sistema
 *.log
 *.tmp
 *.swp
 .DS_Store
+
+# Ignorar archivos de configuración local
+.env
+.envDev

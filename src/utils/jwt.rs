@@ -89,7 +89,7 @@ pub fn create_jwt_rs256(
         iat,
         exp,
         iss: cfg.service_name.clone(),
-        aud: "auth_clients".to_string(),
+        aud: "authClients".to_string(),
     };
 
     let mut header = Header::new(keys.alg);
@@ -102,7 +102,7 @@ pub fn verify_jwt_rs256(token: &str)-> anyhow::Result<TokenData<Claims>>{
     let keys = KEYS.get().expect("Keys not initialized");
     let mut validation = Validation::new(keys.alg);
     validation.set_required_spec_claims(&["exp", "iat", "sub"]);
-    validation.set_audience(&["auth_clients"]);
+    validation.set_audience(&["authClients"]);
     let data = decode::<Claims>(token, &keys.dec, &validation)
     .map_err(|e| {
         eprintln!("JWT decode error: {:?}", e);

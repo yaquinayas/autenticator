@@ -10,3 +10,7 @@ Implement pool connections in db.rs for support more connections
 	•	Escalable porque centraliza la trazabilidad de seguridad.
 	4.	Recuperación de contraseña / gestión de credenciales
 	•	Flujo de reset vía correo o token temporal.
+
+
+Mejorar el error cuando un usuario ya se encuentra registrado
+Refresh tokens
