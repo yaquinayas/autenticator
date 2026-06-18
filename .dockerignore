@@ -1,0 +1,13 @@
+target
+.git
+.github
+.vscode
+.idea
+Dockerfile
+README.md
+
+.env
+.envGcp
+.envRender
+
+**/.DS_Store

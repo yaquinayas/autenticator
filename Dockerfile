@@ -1,31 +1,39 @@
-# ---------- build ----------
-FROM rust:1.88 as builder
+# ==========================
+# Builder
+# ==========================
+FROM rust:1.88 AS builder
 
 WORKDIR /app
 
-# Mejor cacheo de dependencias
 COPY Cargo.toml Cargo.lock ./
-RUN mkdir src && echo "fn main() {}" > src/main.rs
-RUN cargo build --release
+
+RUN mkdir src \
+    && echo "fn main() {}" > src/main.rs \
+    && cargo build --release
+
 RUN rm -rf src
 
-# Ahora sí copiamos el código real
 COPY . .
+
 RUN cargo build --release
 
-# ---------- runtime ----------
+# ==========================
+# Runtime
+# ==========================
 FROM debian:bookworm-slim
 
-WORKDIR /app
-
-# dependencias necesarias (SSL para postgres)
 RUN apt-get update && apt-get install -y \
     ca-certificates \
     libssl3 \
     && rm -rf /var/lib/apt/lists/*
 
+WORKDIR /app
+
 COPY --from=builder /app/target/release/authserviceb .
+
+ENV RUST_LOG=info
+ENV PORT=8080
 
 EXPOSE 8080
 
-CMD ["./authservice"]
+CMD ["./authserviceb"]

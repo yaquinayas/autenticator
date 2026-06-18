@@ -1,6 +1,7 @@
 # Ignorar directorio donde Rust guarda los archivos compilados
 /target/
 /keys/
+/migracionBd/
 # Ignorar binarios generados
 **/*.rs.bk
 **/*.exe
@@ -20,3 +21,5 @@
 # Ignorar archivos de configuración local
 .env
 .envDev
+.envRender
+.envGcp

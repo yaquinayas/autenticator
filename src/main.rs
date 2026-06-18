@@ -31,7 +31,13 @@ async fn main() -> std::io::Result<()> {
     let app_cfg = cfg.clone();
     let pool_data = web::Data::new(pool);
     let cfg_data = web::Data::new(app_cfg);
-    
+    let port = std::env::var("PORT")
+
+    .ok()
+
+    .and_then(|p| p.parse::<u16>().ok())
+
+    .unwrap_or(cfg.app_port);
     
 
     HttpServer::new(move|| {
@@ -41,7 +47,7 @@ async fn main() -> std::io::Result<()> {
             .configure(routes::init)
             
     })
-    .bind((cfg.app_host.as_str(), cfg.app_port))?
+    .bind(("0.0.0.0", port))?
     .run()
     .await
 }

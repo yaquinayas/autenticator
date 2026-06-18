@@ -13,4 +13,6 @@ Implement pool connections in db.rs for support more connections
 
 
 Mejorar el error cuando un usuario ya se encuentra registrado
+Registro de usuarios por correo electrónico. Unique correo en db
 Refresh tokens
+Actualizar para que las respuestas del endpoint usen common
