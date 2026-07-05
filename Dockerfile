@@ -1,7 +1,7 @@
 # ==========================
 # Builder
 # ==========================
-FROM rust:1.88 AS builder
+FROM rust:1.86.0-slim AS builder
 
 WORKDIR /app
 

@@ -8,6 +8,7 @@ mod utils;
 mod middleware;
 mod repository;
 
+use actix_cors::Cors;
 use actix_web::{App, HttpServer,web};
 use config::AppConfig;
 use crate::db::db::init_pool;
@@ -42,6 +43,12 @@ async fn main() -> std::io::Result<()> {
 
     HttpServer::new(move|| {
         App::new()
+            .wrap(
+                Cors::default()
+                    .allow_any_origin()
+                    .allow_any_method()
+                    .allow_any_header()
+            )
             .app_data(pool_data.clone())
             .app_data(cfg_data.clone())
             .configure(routes::init)

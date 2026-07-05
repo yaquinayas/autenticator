@@ -1,0 +1,17 @@
+APP_HOST=0.0.0.0 #127.0.0.1
+APP_PORT=8080
+JWT_SECRET=super_secret_key
+JWT_EXP_SECONDS=3600
+APP_ENV=development
+# .env
+SERVICE_NAME=authService
+
+DATABASE_URL =postgresql://yefersonquinayas:password@host.docker.internal:5432/auth_service
+#mapear a la ruta de src -> /app/keys
+#[jwt_keys]
+JWT_PRIVATE_PEM_PATH = /app/keys/private.pem
+JWT_PUBLIC_PEM_PATH  = /app/keys/public.pem
+JWT_KID              = authservice-key-1
+JWT_ALG              = RS256
+
+
