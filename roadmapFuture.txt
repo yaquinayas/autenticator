@@ -1,0 +1,225 @@
+ROADMAP FUTURO - PANEL ADMINISTRATIVO DEL MODULO DE AUTENTICACION
+
+1. ESTADO ACTUAL DEL BACKEND
+
+- El servicio permite registro, login, renovación de tokens y consulta del usuario autenticado.
+- La autenticación utiliza JWT RS256 con access token y refresh token.
+- Los permisos se incorporan al JWT como UUID, no como nombres funcionales.
+- El backend consulta las tablas users, roles, permissions, user_roles y role_permissions.
+- No existen endpoints administrativos para gestionar usuarios, roles o permisos.
+- No existe autorización por permiso aplicada a endpoints administrativos.
+- No existen logout efectivo, revocación de sesiones ni persistencia de refresh tokens.
+- No existen endpoints de auditoría ni recuperación administrativa de contraseña.
+- No existe especificación OpenAPI/Swagger.
+- Los archivos de migracionBd contienen datos semilla, pero no crean el esquema de base de datos.
+- El proyecto compila, pero no contiene pruebas automatizadas, no cumple cargo fmt --check y cargo clippy falla al tratar advertencias como errores.
+
+2. REQUERIMIENTOS FUNCIONALES DEL PANEL
+
+2.1. Autenticación
+
+- Iniciar sesión mediante correo y contraseña.
+- Conservar el access token y refresh token de forma segura.
+- Consultar el usuario autenticado al iniciar la aplicación.
+- Renovar automáticamente el access token antes de expirar o después de un único 401.
+- Cerrar la sesión local cuando la renovación falle.
+- Restringir el panel a usuarios con un permiso administrativo definido por backend.
+- Implementar logout efectivo cuando el backend permita revocar la sesión.
+
+2.2. Gestión de usuarios
+
+- Listar usuarios con paginación, búsqueda, filtros y ordenamiento.
+- Consultar el detalle de un usuario.
+- Crear usuarios desde el panel administrativo.
+- Actualizar correo y estado del usuario.
+- Asignar y retirar roles.
+- Bloquear y desbloquear usuarios.
+- Forzar restablecimiento o cambio de contraseña.
+- Revocar todas las sesiones de un usuario.
+- Evitar que un administrador retire su propio último rol administrativo.
+- Confirmar operaciones destructivas.
+
+2.3. Gestión de roles
+
+- Listar, buscar, crear y actualizar roles.
+- Consultar los usuarios asociados con un rol.
+- Asignar y retirar permisos de un rol.
+- Eliminar únicamente roles que no tengan usuarios asociados.
+- Proteger los roles de sistema, al menos user y admin.
+- Evitar eliminar el último rol con acceso administrativo.
+
+2.4. Gestión de permisos
+
+- Listar y buscar permisos.
+- Crear permisos con la convención recurso.accion.
+- Consultar los roles asociados con un permiso.
+- Editar la descripción del permiso cuando el modelo la soporte.
+- Eliminar únicamente permisos no asignados.
+- Identificar permisos protegidos del sistema.
+
+2.5. Gestión de sesiones
+
+- Listar sesiones activas por usuario.
+- Mostrar fecha de creación, última actividad, expiración, IP y agente de usuario.
+- Revocar una sesión individual.
+- Revocar todas las sesiones de un usuario.
+- Cerrar la sesión actual en el backend.
+
+2.6. Auditoría
+
+- Consultar intentos de login.
+- Consultar creación, modificación y bloqueo de usuarios.
+- Consultar asignaciones de roles y permisos.
+- Filtrar por actor, acción, recurso, resultado y rango de fechas.
+- Mostrar fecha, IP, agente de usuario y detalle del cambio.
+- Impedir la modificación de eventos de auditoría desde el panel.
+
+3. ENDPOINTS REQUERIDOS EN EL BACKEND
+
+Usuarios:
+
+GET    /auth/api/admin/users
+POST   /auth/api/admin/users
+GET    /auth/api/admin/users/{user_id}
+PATCH  /auth/api/admin/users/{user_id}
+POST   /auth/api/admin/users/{user_id}/roles/{role_id}
+DELETE /auth/api/admin/users/{user_id}/roles/{role_id}
+POST   /auth/api/admin/users/{user_id}/password-reset
+POST   /auth/api/admin/users/{user_id}/sessions/revoke
+
+Roles:
+
+GET    /auth/api/admin/roles
+POST   /auth/api/admin/roles
+GET    /auth/api/admin/roles/{role_id}
+PATCH  /auth/api/admin/roles/{role_id}
+DELETE /auth/api/admin/roles/{role_id}
+POST   /auth/api/admin/roles/{role_id}/permissions/{permission_id}
+DELETE /auth/api/admin/roles/{role_id}/permissions/{permission_id}
+
+Permisos:
+
+GET    /auth/api/admin/permissions
+POST   /auth/api/admin/permissions
+PATCH  /auth/api/admin/permissions/{permission_id}
+DELETE /auth/api/admin/permissions/{permission_id}
+
+Sesiones y auditoría:
+
+GET    /auth/api/admin/sessions
+DELETE /auth/api/admin/sessions/{session_id}
+GET    /auth/api/admin/audit-events
+POST   /auth/api/logout
+
+Los listados deben admitir como mínimo:
+
+?page=1&page_size=20&search=texto&sort=created_at&order=desc
+
+Respuesta paginada propuesta:
+
+{
+  "items": [],
+  "page": 1,
+  "page_size": 20,
+  "total": 0,
+  "total_pages": 0
+}
+
+4. MODELO MINIMO REQUERIDO
+
+Usuario:
+
+- id: UUID
+- email: string
+- status: active | blocked | disabled
+- created_at: timestamp
+- updated_at: timestamp
+- last_login_at: timestamp nullable
+- roles: Role[]
+
+El campo password_hash nunca debe exponerse al frontend.
+
+Rol:
+
+- id: UUID
+- name: string
+- description: string nullable
+- system: boolean
+- permissions: Permission[]
+- user_count: integer
+
+Permiso:
+
+- id: UUID
+- name: string
+- description: string nullable
+- system: boolean
+
+Sesión:
+
+- id: UUID
+- user_id: UUID
+- created_at: timestamp
+- last_used_at: timestamp
+- expires_at: timestamp
+- revoked_at: timestamp nullable
+- ip_address: string nullable
+- user_agent: string nullable
+
+5. PANTALLAS REQUERIDAS
+
+1. Login.
+2. Layout administrativo con navegación y usuario actual.
+3. Dashboard de usuarios, roles, sesiones y accesos fallidos.
+4. Listado de usuarios.
+5. Detalle y edición de usuario.
+6. Listado de roles.
+7. Creación y edición de rol con matriz de permisos.
+8. Catálogo de permisos.
+9. Gestión de sesiones.
+10. Auditoría.
+11. Página de acceso denegado 403.
+12. Página no encontrada 404.
+13. Estado de sesión expirada.
+
+6. REQUERIMIENTOS NO FUNCIONALES
+
+- Preferir el refresh token en una cookie HttpOnly, Secure y SameSite.
+- No registrar ni renderizar tokens, contraseñas o hashes.
+- Aplicar permisos en la interfaz, manteniendo la autorización definitiva en backend.
+- Proporcionar estados de carga, vacío, error y reintento.
+- Evitar dobles envíos de formularios.
+- Implementar formularios accesibles mediante teclado.
+- Usar configuración de URL del backend por ambiente.
+- Añadir pruebas unitarias para sesión, permisos y validadores.
+- Añadir pruebas de integración para login, refresh y CRUD administrativo.
+- Añadir pruebas E2E para los flujos críticos.
+
+7. NORMALIZACION DE ERRORES
+
+El backend debe devolver errores JSON uniformes:
+
+{
+  "code": "user_exists",
+  "message": "User with this email already exists",
+  "details": {
+    "email": "already_exists"
+  },
+  "trace_id": "uuid"
+}
+
+El frontend debe diferenciar al menos los estados 400, 401, 403, 404, 409, 422, 429 y 500.
+
+8. ORDEN DE IMPLEMENTACION
+
+1. Normalizar errores y documentar la API mediante OpenAPI.
+2. Crear migraciones DDL reproducibles.
+3. Implementar autorización mediante nombres de permisos.
+4. Implementar CRUD de usuarios, roles y permisos.
+5. Implementar sesiones persistentes, logout y revocación.
+6. Implementar auditoría.
+7. Construir autenticación y estructura base del frontend.
+8. Construir los módulos de usuarios, roles y permisos.
+9. Construir los módulos de sesiones y auditoría.
+10. Añadir pruebas de integración y E2E.
+

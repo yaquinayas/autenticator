@@ -1,0 +1,537 @@
+ROADMAP - GESTION DE USUARIOS, ROLES Y PERMISOS
+
+Estado: alcance aprobado
+Proyecto: authserviceb
+Fecha de definición: 2026-09-02
+
+1. OBJETIVO
+
+Implementar endpoints administrativos protegidos que permitan:
+
+- Consultar todos los usuarios.
+- Consultar el detalle de un usuario con sus roles y permisos efectivos.
+- Crear usuarios mediante correo y contraseña inicial.
+- Eliminar usuarios.
+- Gestionar roles.
+- Gestionar permisos.
+- Asignar y retirar roles a usuarios.
+- Asignar y retirar permisos a roles.
+
+El desarrollo debe conservar la arquitectura actual basada en Actix Web, SQLx, PostgreSQL y JWT RS256.
+
+2. CONTEXTO VALIDADO
+
+2.1. Tablas disponibles
+
+El archivo migracionBd/squema.sql define:
+
+- users: id, email, password_hash, created_at.
+- roles: id, name.
+- permissions: id, name.
+- user_roles: relación muchos a muchos entre users y roles.
+- role_permissions: relación muchos a muchos entre roles y permissions.
+- refresh_tokens: tokens asociados con un usuario.
+
+Las claves primarias de user_roles y role_permissions ya evitan relaciones duplicadas.
+Los nombres de roles, nombres de permisos y correos son únicos.
+Las relaciones usan ON DELETE CASCADE.
+
+2.2. Datos iniciales disponibles
+
+Roles:
+
+- user.
+- admin.
+
+Permisos:
+
+- users.read.
+- users.create.
+- users.delete.
+
+El rol admin tiene actualmente los tres permisos anteriores.
+
+2.3. Implementación actual
+
+- POST /auth/api/register crea usuarios y asigna el rol user.
+- POST /auth/api/login autentica y emite access token y refresh token.
+- POST /auth/api/refresh renueva ambos tokens.
+- GET /auth/api/me devuelve la identidad autenticada.
+- El middleware AuthUser valida un access token.
+- El repositorio RBAC consulta permisos efectivos a través de user_roles y role_permissions.
+- Los permisos incluidos en el JWT son UUID convertidos a texto.
+- No existe middleware o extractor que exija un permiso específico.
+- No existen handlers, rutas ni repositorios administrativos.
+
+3. ALCANCE INCLUIDO
+
+3.1. Usuarios
+
+- Listado paginado de usuarios.
+- Búsqueda por correo.
+- Ordenamiento estable por created_at e id.
+- Consulta de un usuario por UUID.
+- Creación administrativa mediante correo y contraseña inicial.
+- Eliminación física de usuarios.
+- Inclusión de los roles del usuario.
+- Inclusión de los permisos efectivos del usuario, sin duplicados.
+- Asignación de un rol existente a un usuario.
+- Retiro de un rol asignado a un usuario.
+
+3.2. Roles
+
+- Listado paginado de roles.
+- Consulta de un rol por UUID.
+- Creación de roles.
+- Actualización del nombre de un rol.
+- Eliminación de roles.
+- Inclusión de permisos asignados y cantidad de usuarios asociados.
+
+3.3. Permisos
+
+- Listado paginado de permisos.
+- Consulta de un permiso por UUID.
+- Creación de permisos.
+- Actualización del nombre de un permiso.
+- Eliminación de permisos.
+- Inclusión de la cantidad de roles asociados.
+
+3.4. Relaciones RBAC
+
+- Asignación idempotente de roles a usuarios.
+- Retiro idempotente de roles de usuarios.
+- Asignación idempotente de permisos a roles.
+- Retiro idempotente de permisos de roles.
+- Actualización inmediata de permisos al emitir o renovar tokens.
+
+3.5. Seguridad
+
+- Todos los endpoints administrativos requieren un access token válido.
+- Cada operación requiere un permiso explícito.
+- La autorización debe ejecutarse en backend.
+- password_hash nunca debe aparecer en respuestas o logs.
+- Los endpoints deben rechazar refresh tokens usados como access tokens.
+
+4. FUERA DE ALCANCE
+
+- Actualización del correo de un usuario.
+- Bloqueo, activación o borrado lógico de usuarios.
+- Cambio o recuperación de contraseña.
+- Gestión o revocación de sesiones y refresh tokens.
+- Logout.
+- Auditoría.
+- Datos personales adicionales al correo.
+- Cambios en el frontend.
+- Refactor general del módulo de autenticación.
+
+Estos puntos requieren ampliaciones adicionales del esquema o decisiones funcionales separadas.
+
+5. CONTRATO HTTP PROPUESTO
+
+Prefijo común:
+
+/auth/api/admin
+
+5.1. Usuarios
+
+GET    /auth/api/admin/users
+POST   /auth/api/admin/users
+GET    /auth/api/admin/users/{user_id}
+DELETE /auth/api/admin/users/{user_id}
+PUT    /auth/api/admin/users/{user_id}/roles/{role_id}
+DELETE /auth/api/admin/users/{user_id}/roles/{role_id}
+
+5.2. Roles
+
+GET    /auth/api/admin/roles
+POST   /auth/api/admin/roles
+GET    /auth/api/admin/roles/{role_id}
+PATCH  /auth/api/admin/roles/{role_id}
+DELETE /auth/api/admin/roles/{role_id}
+PUT    /auth/api/admin/roles/{role_id}/permissions/{permission_id}
+DELETE /auth/api/admin/roles/{role_id}/permissions/{permission_id}
+
+5.3. Permisos
+
+GET    /auth/api/admin/permissions
+POST   /auth/api/admin/permissions
+GET    /auth/api/admin/permissions/{permission_id}
+PATCH  /auth/api/admin/permissions/{permission_id}
+DELETE /auth/api/admin/permissions/{permission_id}
+
+6. PERMISOS ADMINISTRATIVOS PROPUESTOS
+
+- users.read: listar usuarios y consultar su detalle.
+- users.create: crear usuarios mediante correo y contraseña inicial.
+- users.delete: eliminar usuarios.
+- users.roles.manage: asignar o retirar roles a usuarios.
+- roles.read: listar y consultar roles.
+- roles.create: crear roles.
+- roles.update: actualizar roles.
+- roles.delete: eliminar roles.
+- roles.permissions.manage: asignar o retirar permisos a roles.
+- permissions.read: listar y consultar permisos.
+- permissions.create: crear permisos.
+- permissions.update: actualizar permisos.
+- permissions.delete: eliminar permisos.
+
+Los permisos users.create y users.delete existentes se utilizarán para las operaciones administrativas correspondientes.
+
+7. CONTRATOS DE DATOS PROPUESTOS
+
+7.1. Listado paginado
+
+Parámetros comunes:
+
+- page: entero mayor o igual a 1. Valor predeterminado: 1.
+- page_size: entero entre 1 y 100. Valor predeterminado: 20.
+- search: texto opcional.
+- sort: campo permitido por el recurso.
+- order: asc o desc.
+
+Respuesta:
+
+{
+  "items": [],
+  "page": 1,
+  "page_size": 20,
+  "total": 0,
+  "total_pages": 0
+}
+
+7.2. Usuario administrativo
+
+{
+  "id": "uuid",
+  "email": "user@example.com",
+  "created_at": "2026-09-02T00:00:00Z",
+  "roles": [
+    {
+      "id": "uuid",
+      "name": "admin"
+    }
+  ],
+  "effective_permissions": [
+    {
+      "id": "uuid",
+      "name": "users.read"
+    }
+  ]
+}
+
+Creación administrativa:
+
+{
+  "email": "user@example.com",
+  "password": "contraseña-inicial"
+}
+
+El backend genera password_hash mediante Argon2. El usuario se crea sin roles y estos se asignan posteriormente mediante el endpoint específico.
+
+7.3. Rol
+
+{
+  "id": "uuid",
+  "name": "admin",
+  "permissions": [],
+  "user_count": 0
+}
+
+Creación o actualización:
+
+{
+  "name": "admin"
+}
+
+7.4. Permiso
+
+{
+  "id": "uuid",
+  "name": "users.read",
+  "role_count": 0
+}
+
+Creación o actualización:
+
+{
+  "name": "users.read"
+}
+
+7.5. Error uniforme
+
+{
+  "code": "role_not_found",
+  "message": "Role not found",
+  "details": null
+}
+
+Estados HTTP mínimos:
+
+- 200: consulta o actualización correcta.
+- 201: creación correcta.
+- 204: eliminación o retiro correcto sin cuerpo.
+- 400: solicitud inválida.
+- 401: access token ausente, inválido o expirado.
+- 403: el usuario no tiene el permiso requerido.
+- 404: recurso inexistente.
+- 409: nombre duplicado o conflicto de integridad.
+- 422: parámetros o cuerpo con validaciones inválidas.
+- 500: error interno no expuesto al cliente.
+
+8. REGLAS DE NEGOCIO PROPUESTAS
+
+- Los nombres de roles y permisos se normalizan eliminando espacios al inicio y al final.
+- Un nombre vacío se rechaza.
+- Los nombres de permisos siguen la convención recurso.accion.
+- Crear un nombre duplicado devuelve 409.
+- Asignar una relación que ya existe conserva el estado y no crea duplicados.
+- Retirar una relación inexistente conserva el estado final solicitado.
+- No se devuelve password_hash bajo ninguna circunstancia.
+- La creación de usuarios exige email y password.
+- El backend transforma la contraseña inicial en un hash Argon2 antes de persistirla.
+- Un usuario creado administrativamente no recibe roles automáticamente.
+- La eliminación de usuarios es física y elimina por cascada sus asignaciones de roles y refresh tokens.
+- Los permisos efectivos de un usuario son la unión sin duplicados de los permisos de todos sus roles.
+- El listado de usuarios no devuelve permisos efectivos salvo que se solicite explícitamente o se consulte el detalle, para evitar consultas costosas.
+- Los cambios de roles o permisos afectan tokens nuevos o renovados; los access tokens ya emitidos conservan sus claims hasta expirar.
+
+9. ESTRUCTURA DE CODIGO PREVISTA
+
+Antes de implementar se comprobarán las rutas exactas y se conservará la organización actual. Como alcance previsto, se crearían o modificarían:
+
+- src/models/user.rs: DTO públicos de usuario sin password_hash.
+- src/models/rbac.rs: DTO de roles, permisos, relaciones y solicitudes.
+- src/repository/rbac.rs: consultas de roles, permisos y asignaciones.
+- src/repository/user.rs: consultas administrativas de usuarios, si se aprueba separar el repositorio.
+- src/handlers/admin.rs: handlers administrativos, si se aprueba separar autenticación de administración.
+- src/routes/admin.rs: rutas bajo /auth/api/admin.
+- src/models/mod.rs, src/repository/mod.rs, src/handlers/mod.rs y src/routes/mod.rs: registro de nuevos módulos cuando corresponda.
+- src/middleware/auth.rs: autorización por permiso.
+- migracionBd/: migración incremental de nuevos permisos y asignación al rol admin.
+
+Esta estructura queda aprobada como base para iniciar la implementación por sprints.
+
+10. PLAN POR SPRINTS
+
+SPRINT 0 - DECISIONES Y BASE DE DATOS
+
+Objetivo:
+
+- Resolver las dudas funcionales y técnicas bloqueantes.
+- Corregir o reemplazar el script de esquema por una migración ejecutable y reproducible.
+- Definir los nuevos permisos administrativos.
+- Establecer el contrato de error común.
+
+Entregables:
+
+- Decisiones documentadas sobre autorización, eliminación y protección de roles.
+- Migración incremental para permisos RBAC.
+- Datos semilla idempotentes para el rol admin.
+- Contratos definitivos de endpoints y respuestas.
+
+Criterios de aceptación:
+
+- El esquema puede crearse desde una base vacía sin errores de claves foráneas.
+- Ejecutar nuevamente los datos semilla no genera duplicados ni errores.
+- El rol admin queda asociado a los permisos administrativos aprobados.
+
+SPRINT 1 - AUTORIZACION Y LECTURA
+
+Objetivo:
+
+- Implementar autorización por permisos.
+- Implementar lectura paginada y detalle de usuarios, roles y permisos.
+
+Entregables:
+
+- Middleware o extractor de permiso requerido.
+- GET /auth/api/admin/users.
+- GET /auth/api/admin/users/{user_id}.
+- GET /auth/api/admin/roles.
+- GET /auth/api/admin/roles/{role_id}.
+- GET /auth/api/admin/permissions.
+- GET /auth/api/admin/permissions/{permission_id}.
+- Respuestas y errores uniformes.
+- Pruebas unitarias y de integración de autenticación, autorización y lectura.
+
+Criterios de aceptación:
+
+- Una solicitud sin token devuelve 401.
+- Un access token sin el permiso necesario devuelve 403.
+- Un refresh token usado como access token devuelve 401.
+- Un administrador autorizado obtiene resultados paginados.
+- Los usuarios nunca exponen password_hash.
+- Un UUID inexistente devuelve 404.
+- Búsqueda, ordenamiento y límites de paginación están validados.
+
+SPRINT 2 - CREACION Y ELIMINACION DE USUARIOS; CRUD DE ROLES Y PERMISOS
+
+Objetivo:
+
+- Crear y eliminar usuarios.
+- Crear, actualizar y eliminar roles y permisos.
+
+Entregables:
+
+- POST y DELETE de usuarios.
+- POST, PATCH y DELETE de roles.
+- POST, PATCH y DELETE de permisos.
+- Manejo de unicidad y conflictos de integridad.
+- Pruebas unitarias y de integración del CRUD.
+
+Criterios de aceptación:
+
+- Cada operación exige su permiso específico.
+- La creación de un usuario almacena únicamente el hash Argon2 de su contraseña.
+- Un usuario nuevo queda inicialmente sin roles.
+- Eliminar un usuario elimina por cascada sus asignaciones y refresh tokens.
+- Crear o renombrar con un nombre duplicado devuelve 409.
+- Los nombres inválidos devuelven 422.
+- Las eliminaciones respetan la política aprobada en el Sprint 0.
+- No quedan relaciones huérfanas.
+
+SPRINT 3 - ASIGNACIONES RBAC
+
+Objetivo:
+
+- Gestionar relaciones entre usuarios, roles y permisos.
+
+Entregables:
+
+- PUT y DELETE de roles de usuario.
+- PUT y DELETE de permisos de rol.
+- Consultas de permisos efectivos sin duplicados.
+- Pruebas de idempotencia y consistencia.
+
+Criterios de aceptación:
+
+- Asignar dos veces una relación produce el mismo estado final.
+- Retirar dos veces una relación produce el mismo estado final.
+- No se puede asignar un usuario, rol o permiso inexistente.
+- Un refresh posterior a un cambio RBAC refleja los permisos actuales.
+- Se aplican las protecciones administrativas aprobadas en el Sprint 0.
+
+SPRINT 4 - VALIDACION INTEGRAL Y DOCUMENTACION
+
+Objetivo:
+
+- Validar el módulo completo y dejar contratos consumibles por el frontend.
+
+Entregables:
+
+- Pruebas de integración end-to-end del flujo administrativo.
+- Documentación de endpoints con solicitudes y respuestas.
+- Actualización de endpointAuthAdmin.txt.
+- Matriz endpoint-permiso.
+- Validación de cargo fmt, cargo check, cargo test y cargo clippy.
+
+Criterios de aceptación:
+
+- Todas las validaciones del proyecto terminan correctamente.
+- Los escenarios 401, 403, 404, 409 y 422 están cubiertos.
+- La documentación coincide con las rutas y DTO implementados.
+- El frontend puede listar usuarios y administrar RBAC sin acceder directamente a PostgreSQL.
+
+11. VALIDACIONES TECNICAS POR CAMBIO
+
+- cargo fmt -- --check
+- cargo check --tests
+- cargo test
+- cargo clippy --all-targets -- -D warnings
+- Pruebas de integración contra una base PostgreSQL aislada.
+- Verificación de que ninguna respuesta contiene password_hash.
+- Verificación manual de rutas y permisos mediante solicitudes HTTP.
+
+12. DECISIONES APROBADAS Y TRABAJO FUTURO
+
+D-01. Representación de permisos en el JWT
+
+Situación actual: perms contiene UUID de permisos.
+
+Opciones:
+
+A. Cambiar perms para incluir nombres como users.read.
+
+Propuesta: opción A, porque hace legible el contrato y evita acoplar autorización a UUID de datos semilla. Debe aceptarse que los access tokens existentes conservarán los permisos anteriores hasta expirar.
+
+D-02. Política de eliminación de roles y permisos
+
+El esquema usa ON DELETE CASCADE, por lo que eliminar un rol o permiso elimina automáticamente sus asignaciones.
+
+Opciones:
+
+B. Rechazar con 409 si existen relaciones y exigir que se retiren primero.
+
+Propuesta: opción B para evitar cambios de acceso accidentales.
+
+D-03. Protección de roles del sistema - FUERA DE ESTA FASE
+
+¿Los roles user y admin pueden renombrarse o eliminarse?
+
+Propuesta: proteger ambos. El registro depende de que exista un rol llamado user.
+El esquema actual no tiene una columna system; la protección tendría que ser por nombre o requerir una migración.
+
+D-04. Protección del último administrador - FUERA DE ESTA FASE
+
+¿Debe impedirse retirar el rol admin al último usuario administrador?-> futuro
+
+Propuesta: sí, mediante validación transaccional para evitar dejar el sistema sin administración.
+
+D-05. Alcance de consulta de usuarios
+
+¿El listado debe incluir roles y permisos en cada elemento o solo en el detalle?
+
+Propuesta: el listado incluye roles resumidos y el detalle incluye roles y permisos efectivos. Esto limita el costo de consulta.
+
+D-06. Paginación
+
+¿Se acepta paginación por offset con page/page_size o se requiere cursor?
+
+Propuesta: offset para este alcance, con orden estable por created_at e id.
+
+D-07. Creación administrativa de usuarios
+
+Decisión: el administrador introduce email y contraseña inicial. El backend crea el hash Argon2 y persiste al usuario sin roles. Los roles se asignan posteriormente mediante el endpoint de relación usuario-rol.
+
+D-08. Permiso existente users.delete
+
+Decisión: se implementa eliminación física de usuarios protegida por users.delete. Las asignaciones de roles y los refresh tokens se eliminan por cascada según el esquema actual.
+
+D-09. Convención de nombres
+
+Confirmar si roles y permisos serán sensibles a mayúsculas/minúsculas.
+
+Propuesta: almacenar roles y permisos en minúsculas y rechazar nombres que no cumplan la convención acordada.
+
+D-10. Estructura modular
+
+Confirmar si se aprueba separar handlers y rutas administrativas en módulos admin, manteniendo auth.rs para login, registro, refresh, me y JWKS.
+
+Propuesta: separar los módulos porque son responsabilidades distintas, sin cambiar el patrón arquitectónico existente.
+
+D-11. Archivo de esquema
+
+migracionBd/squema.sql no es ejecutable en el orden actual: refresh_tokens referencia users antes de su creación y role_permissions referencia roles antes de su creación.
+
+Propuesta: crear una migración ordenada e incremental; no editar datos existentes ni ejecutar DROP TABLE.
+
+Decisión: propuesta aprobada. Se debe organizar el esquema sin ejecutar operaciones destructivas sobre los datos existentes.
+
+D-12. Pruebas con base de datos
+
+Confirmar si existe una DATABASE_URL exclusiva para pruebas o si debe prepararse un contenedor PostgreSQL local.
+
+Decisión: la DATABASE_URL actual corresponde a una base de pruebas y puede utilizarse para las validaciones de escritura del proyecto.
+
+13. DEFINICION DE TERMINADO
+
+El alcance se considera terminado cuando:
+
+- Todos los endpoints aprobados están implementados y protegidos.
+- La autorización se valida en backend por cada operación.
+- Los contratos de respuesta no exponen información sensible.
+- Las operaciones RBAC son transaccionales e idempotentes donde corresponde.
+- Las migraciones son reproducibles desde una base vacía.
+- Las pruebas cubren casos exitosos, permisos insuficientes, recursos inexistentes, duplicados y conflictos.
+- cargo fmt, cargo check, cargo test y cargo clippy terminan correctamente.
+- La documentación de endpoints coincide con la implementación.

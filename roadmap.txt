@@ -1,0 +1,15 @@
+Refresh token roadmap
+
+[x] Add refresh-token expiration to application configuration.
+[x] Mark JWTs as access or refresh tokens and validate their intended use.
+[x] Return access and refresh tokens from login and registration.
+[x] Add POST /auth/api/refresh to exchange a valid refresh token for a new token pair.
+[x] Run formatting, compilation, and project tests.
+
+Acceptance criteria
+
+- Login returns token, access_token, refresh_token, token_type, and expires_in.
+- token remains an alias of access_token for backward compatibility.
+- Protected endpoints reject refresh tokens.
+- POST /auth/api/refresh rejects access, invalid, or expired tokens.
+- A valid refresh token returns a new access/refresh token pair using current permissions.

@@ -1,0 +1,206 @@
+ENDPOINTS ACTUALES PARA EL PANEL ADMINISTRATIVO
+
+URL base local esperada:
+
+http://localhost:8080
+
+El host y el puerto dependen de APP_HOST, APP_PORT y PORT en el ambiente donde se ejecute el servicio.
+
+IMPORTANTE
+
+El backend actual permite autenticar un usuario, pero no tiene un endpoint ni una regla que confirme que ese usuario sea administrador. El claim perms contiene UUID de permisos, no sus nombres. Para restringir el panel de forma fiable se debe definir un permiso administrativo y validarlo en backend.
+
+1. INICIAR SESION
+
+POST /auth/api/login
+
+Autenticación requerida: no.
+Content-Type: application/json
+
+Solicitud:
+
+{
+  "email": "admin@example.com",
+  "password": "password"
+}
+
+Respuesta exitosa HTTP 200:
+
+{
+  "token": "<access_token>",
+  "access_token": "<access_token>",
+  "refresh_token": "<refresh_token>",
+  "token_type": "Bearer",
+  "expires_in": 3600
+}
+
+Notas:
+
+- token es un alias de access_token por compatibilidad.
+- expires_in se expresa en segundos.
+- Credenciales incorrectas producen HTTP 401 con texto plano: Invalid email or password.
+- Un error interno puede producir HTTP 500 sin un cuerpo JSON uniforme.
+
+Ejemplo curl:
+
+curl -X POST http://localhost:8080/auth/api/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"admin@example.com","password":"password"}'
+
+2. CONSULTAR EL USUARIO AUTENTICADO
+
+GET /auth/api/me
+
+Autenticación requerida: access token.
+
+Encabezado:
+
+Authorization: Bearer <access_token>
+
+Respuesta exitosa HTTP 200:
+
+{
+  "user_id": "<user_uuid>",
+  "email": "admin@example.com",
+  "role_id": [
+    "<permission_uuid>"
+  ]
+}
+
+Limitación del contrato actual:
+
+- role_id está mal nombrado: contiene UUID de permisos, no UUID de roles.
+- La respuesta no incluye nombres de roles ni nombres de permisos.
+- El endpoint valida autenticación, pero no exige permisos administrativos.
+
+Ejemplo curl:
+
+curl http://localhost:8080/auth/api/me \
+  -H "Authorization: Bearer <access_token>"
+
+3. RENOVAR LA SESION
+
+POST /auth/api/refresh
+
+Autenticación requerida: no se envía access token; se envía el refresh token en el cuerpo.
+Content-Type: application/json
+
+Solicitud:
+
+{
+  "refresh_token": "<refresh_token>"
+}
+
+Respuesta exitosa HTTP 200:
+
+{
+  "token": "<new_access_token>",
+  "access_token": "<new_access_token>",
+  "refresh_token": "<new_refresh_token>",
+  "token_type": "Bearer",
+  "expires_in": 3600
+}
+
+Errores conocidos:
+
+- Un refresh token inválido, vencido o del tipo incorrecto produce HTTP 401.
+- Si el usuario ya no existe, produce HTTP 401.
+- Los permisos se vuelven a consultar al renovar los tokens.
+- Los refresh tokens anteriores no se invalidan; actualmente no hay rotación persistente ni revocación.
+
+Ejemplo curl:
+
+curl -X POST http://localhost:8080/auth/api/refresh \
+  -H "Content-Type: application/json" \
+  -d '{"refresh_token":"<refresh_token>"}'
+
+4. REGISTRAR UN USUARIO
+
+POST /auth/api/register
+
+Autenticación requerida: no.
+Content-Type: application/json
+
+Solicitud:
+
+{
+  "email": "user@example.com",
+  "password": "password"
+}
+
+Respuesta exitosa HTTP 200:
+
+Devuelve el mismo contrato de tokens que login. El usuario recibe automáticamente el rol llamado user.
+
+Usuario existente HTTP 400:
+
+{
+  "code": "user_exists",
+  "message": "User with this email already exists"
+}
+
+Este endpoint es de registro público. No permite crear directamente un administrador ni seleccionar roles.
+
+5. CONSULTAR JWKS
+
+GET /auth/api/.well-known/jwks.json
+
+Autenticación requerida: no.
+
+Publica la clave RSA necesaria para que otros servicios validen los JWT emitidos por authserviceb.
+
+6. VERIFICAR SALUD DEL SERVICIO
+
+GET /health/ping
+
+Autenticación requerida: no.
+
+Respuesta HTTP 200:
+
+pong
+
+Este endpoint confirma que el proceso HTTP responde. No verifica explícitamente la conexión con PostgreSQL.
+
+7. FLUJO MINIMO PARA EL PANEL ACTUAL
+
+1. Enviar correo y contraseña a POST /auth/api/login.
+2. Conservar access_token, refresh_token y expires_in.
+3. Enviar Authorization: Bearer <access_token> a GET /auth/api/me.
+4. Permitir la entrada al panel solamente si la aplicación reconoce uno de los UUID administrativos configurados temporalmente.
+5. Antes de expirar o después de un único HTTP 401, enviar refresh_token a POST /auth/api/refresh.
+6. Sustituir ambos tokens por el nuevo par recibido.
+7. Si refresh responde HTTP 401, borrar la sesión local y volver al login.
+
+La comparación temporal de UUID en el frontend no sustituye la autorización en backend. No deben habilitarse acciones administrativas reales hasta que existan endpoints protegidos por permisos.
+
+8. CLAIMS DEL ACCESS TOKEN
+
+El access token contiene aproximadamente:
+
+{
+  "sub": "<user_uuid>",
+  "email": "admin@example.com",
+  "perms": ["<permission_uuid>"],
+  "iat": 0,
+  "exp": 0,
+  "iss": "authService",
+  "aud": "authClients",
+  "token_type": "access"
+}
+
+El frontend puede usar exp para anticipar la renovación, pero debe tratar GET /auth/api/me como la fuente actual de identidad autenticada.
+
+9. ENDPOINTS QUE NO EXISTEN TODAVIA
+
+- Logout.
+- Listado y detalle de usuarios.
+- Creación administrativa de usuarios.
+- Actualización, bloqueo o eliminación de usuarios.
+- Gestión de roles.
+- Gestión de permisos.
+- Asignación de roles a usuarios.
+- Asignación de permisos a roles.
+- Listado o revocación de sesiones.
+- Recuperación o restablecimiento de contraseña.
+- Auditoría.
+
