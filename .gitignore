@@ -1,7 +1,9 @@
 # Ignorar directorio donde Rust guarda los archivos compilados
 /target/
 /keys/
-/migracionBd/
+/migracionBd/*
+!/migracionBd/squema.sql
+!/migracionBd/admin_permissions_202609020001.sql
 # Ignorar binarios generados
 **/*.rs.bk
 **/*.exe

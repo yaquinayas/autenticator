@@ -8,6 +8,7 @@ pub fn config(cfg: &mut web::ServiceConfig) {
             .service(refresh)
             .service(register)
             .service(me) // Adding the me endpoint to the auth scope
-            .service(jwks), // Adding the jwks endpoint to the auth scope
+            .service(jwks)
+            .configure(crate::routes::admin::config), // Adding the jwks endpoint to the auth scope
     );
 }

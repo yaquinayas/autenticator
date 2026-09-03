@@ -1,7 +1,6 @@
-
-use actix_web::{web, get, Responder, HttpResponse};
+use actix_web::{HttpResponse, Responder, get};
 
 #[get("/ping")]
-pub async fn ping() -> Result <impl Responder, actix_web::Error> {
+pub async fn ping() -> Result<impl Responder, actix_web::Error> {
     Ok(HttpResponse::Ok().body("pong"))
 }

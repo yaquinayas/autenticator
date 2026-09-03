@@ -1,0 +1,281 @@
+use actix_web::{App, http::StatusCode, test, web};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::{
+    config::AppConfig,
+    db::db::init_pool,
+    repository::rbac,
+    routes,
+    utils::{hash::hash_password, jwt::create_token_pair, jwt::init_keys},
+};
+
+#[actix_rt::test]
+#[ignore = "requires the configured PostgreSQL test database"]
+async fn admin_management_end_to_end() {
+    let cfg = AppConfig::from_env();
+    init_keys(&cfg).expect("JWT test keys must be available");
+    let pool = init_pool(&cfg.database_url)
+        .await
+        .expect("PostgreSQL test database must be available");
+    let suffix = Uuid::new_v4().simple().to_string();
+    let admin_id = Uuid::new_v4();
+    let admin_email = format!("codex-e2e-admin-{suffix}@example.com");
+    let password_hash = hash_password("TemporaryPassword123").unwrap();
+    sqlx::query("INSERT INTO users (id, email, password_hash) VALUES ($1, $2, $3)")
+        .bind(admin_id)
+        .bind(&admin_email)
+        .bind(password_hash)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO user_roles (user_id, role_id) SELECT $1, id FROM roles WHERE name = 'admin'",
+    )
+    .bind(admin_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let permissions = rbac::get_permission_for_user(&pool, &admin_id)
+        .await
+        .unwrap();
+    let admin_token = create_token_pair(&cfg, &admin_id.to_string(), &admin_email, &permissions)
+        .unwrap()
+        .access_token;
+    let bearer = format!("Bearer {admin_token}");
+
+    let app = test::init_service(
+        App::new()
+            .app_data(web::Data::new(pool.clone()))
+            .app_data(web::Data::new(cfg.clone()))
+            .configure(routes::init),
+    )
+    .await;
+
+    let unauthorized = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/auth/api/admin/users")
+            .to_request(),
+    )
+    .await
+    .status();
+
+    let target_email = format!("codex-e2e-user-{suffix}@example.com");
+    let response = test::call_service(
+        &app,
+        test::TestRequest::post()
+            .uri("/auth/api/admin/users")
+            .insert_header(("Authorization", bearer.as_str()))
+            .set_json(json!({"email": target_email, "password": "TemporaryPassword456"}))
+            .to_request(),
+    )
+    .await;
+    let create_user_status = response.status();
+    let user: Value = test::read_body_json(response).await;
+    let user_id = user["id"].as_str().unwrap();
+    let password_was_exposed = user.get("password_hash").is_some();
+
+    let login_response = test::call_service(
+        &app,
+        test::TestRequest::post()
+            .uri("/auth/api/login")
+            .set_json(json!({"email": target_email, "password": "TemporaryPassword456"}))
+            .to_request(),
+    )
+    .await;
+    let login: Value = test::read_body_json(login_response).await;
+    let refresh_token = login["refresh_token"].as_str().unwrap().to_string();
+
+    let role_name = format!("e2e_role_{suffix}");
+    let response = test::call_service(
+        &app,
+        test::TestRequest::post()
+            .uri("/auth/api/admin/roles")
+            .insert_header(("Authorization", bearer.as_str()))
+            .set_json(json!({"name": role_name}))
+            .to_request(),
+    )
+    .await;
+    let create_role_status = response.status();
+    let role: Value = test::read_body_json(response).await;
+    let role_id = role["id"].as_str().unwrap();
+
+    let permission_name = format!("e2e_{suffix}.read");
+    let response = test::call_service(
+        &app,
+        test::TestRequest::post()
+            .uri("/auth/api/admin/permissions")
+            .insert_header(("Authorization", bearer.as_str()))
+            .set_json(json!({"name": permission_name}))
+            .to_request(),
+    )
+    .await;
+    let create_permission_status = response.status();
+    let permission: Value = test::read_body_json(response).await;
+    let permission_id = permission["id"].as_str().unwrap();
+
+    let user_role_uri = format!("/auth/api/admin/users/{user_id}/roles/{role_id}");
+    let assign_user_role_first = test::call_service(
+        &app,
+        test::TestRequest::put()
+            .uri(&user_role_uri)
+            .insert_header(("Authorization", bearer.as_str()))
+            .to_request(),
+    )
+    .await
+    .status();
+    let assign_user_role_second = test::call_service(
+        &app,
+        test::TestRequest::put()
+            .uri(&user_role_uri)
+            .insert_header(("Authorization", bearer.as_str()))
+            .to_request(),
+    )
+    .await
+    .status();
+
+    let role_permission_uri =
+        format!("/auth/api/admin/roles/{role_id}/permissions/{permission_id}");
+    let assign_role_permission_first = test::call_service(
+        &app,
+        test::TestRequest::put()
+            .uri(&role_permission_uri)
+            .insert_header(("Authorization", bearer.as_str()))
+            .to_request(),
+    )
+    .await
+    .status();
+    let assign_role_permission_second = test::call_service(
+        &app,
+        test::TestRequest::put()
+            .uri(&role_permission_uri)
+            .insert_header(("Authorization", bearer.as_str()))
+            .to_request(),
+    )
+    .await
+    .status();
+
+    let detail_response = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri(&format!("/auth/api/admin/users/{user_id}"))
+            .insert_header(("Authorization", bearer.as_str()))
+            .to_request(),
+    )
+    .await;
+    let detail_status = detail_response.status();
+    let detail: Value = test::read_body_json(detail_response).await;
+    let detail_has_role = detail["roles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|role| role["name"] == role_name);
+    let detail_has_permission = detail["effective_permissions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|permission| permission["name"] == permission_name);
+
+    let refresh_response = test::call_service(
+        &app,
+        test::TestRequest::post()
+            .uri("/auth/api/refresh")
+            .set_json(json!({"refresh_token": refresh_token}))
+            .to_request(),
+    )
+    .await;
+    let refresh_status = refresh_response.status();
+    let refreshed: Value = test::read_body_json(refresh_response).await;
+    let refreshed_access = refreshed["access_token"].as_str().unwrap();
+    let refreshed_claims = crate::utils::jwt::verify_jwt_rs256(refreshed_access).unwrap();
+    let refresh_has_permission = refreshed_claims
+        .claims
+        .perms
+        .iter()
+        .any(|permission| permission == &permission_name);
+
+    let conflict = test::call_service(
+        &app,
+        test::TestRequest::delete()
+            .uri(&format!("/auth/api/admin/roles/{role_id}"))
+            .insert_header(("Authorization", bearer.as_str()))
+            .to_request(),
+    )
+    .await
+    .status();
+
+    let remove_role_permission_first = test::call_service(
+        &app,
+        test::TestRequest::delete()
+            .uri(&role_permission_uri)
+            .insert_header(("Authorization", bearer.as_str()))
+            .to_request(),
+    )
+    .await
+    .status();
+    let remove_role_permission_second = test::call_service(
+        &app,
+        test::TestRequest::delete()
+            .uri(&role_permission_uri)
+            .insert_header(("Authorization", bearer.as_str()))
+            .to_request(),
+    )
+    .await
+    .status();
+    let remove_user_role_first = test::call_service(
+        &app,
+        test::TestRequest::delete()
+            .uri(&user_role_uri)
+            .insert_header(("Authorization", bearer.as_str()))
+            .to_request(),
+    )
+    .await
+    .status();
+    let remove_user_role_second = test::call_service(
+        &app,
+        test::TestRequest::delete()
+            .uri(&user_role_uri)
+            .insert_header(("Authorization", bearer.as_str()))
+            .to_request(),
+    )
+    .await
+    .status();
+
+    sqlx::query("DELETE FROM users WHERE id = $1 OR id = $2")
+        .bind(admin_id)
+        .bind(Uuid::parse_str(user_id).unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM roles WHERE id = $1")
+        .bind(Uuid::parse_str(role_id).unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM permissions WHERE id = $1")
+        .bind(Uuid::parse_str(permission_id).unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    assert_eq!(unauthorized, StatusCode::UNAUTHORIZED);
+    assert_eq!(create_user_status, StatusCode::CREATED);
+    assert_eq!(create_role_status, StatusCode::CREATED);
+    assert_eq!(create_permission_status, StatusCode::CREATED);
+    assert!(!password_was_exposed);
+    assert_eq!(assign_user_role_first, StatusCode::NO_CONTENT);
+    assert_eq!(assign_user_role_second, StatusCode::NO_CONTENT);
+    assert_eq!(assign_role_permission_first, StatusCode::NO_CONTENT);
+    assert_eq!(assign_role_permission_second, StatusCode::NO_CONTENT);
+    assert_eq!(detail_status, StatusCode::OK);
+    assert!(detail_has_role);
+    assert!(detail_has_permission);
+    assert_eq!(refresh_status, StatusCode::OK);
+    assert!(refresh_has_permission);
+    assert_eq!(conflict, StatusCode::CONFLICT);
+    assert_eq!(remove_role_permission_first, StatusCode::NO_CONTENT);
+    assert_eq!(remove_role_permission_second, StatusCode::NO_CONTENT);
+    assert_eq!(remove_user_role_first, StatusCode::NO_CONTENT);
+    assert_eq!(remove_user_role_second, StatusCode::NO_CONTENT);
+}

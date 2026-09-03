@@ -315,6 +315,8 @@ Esta estructura queda aprobada como base para iniciar la implementación por spr
 
 SPRINT 0 - DECISIONES Y BASE DE DATOS
 
+Estado: completado el 2026-09-03.
+
 Objetivo:
 
 - Resolver las dudas funcionales y técnicas bloqueantes.
@@ -336,6 +338,8 @@ Criterios de aceptación:
 - El rol admin queda asociado a los permisos administrativos aprobados.
 
 SPRINT 1 - AUTORIZACION Y LECTURA
+
+Estado: completado el 2026-09-03.
 
 Objetivo:
 
@@ -366,6 +370,8 @@ Criterios de aceptación:
 
 SPRINT 2 - CREACION Y ELIMINACION DE USUARIOS; CRUD DE ROLES Y PERMISOS
 
+Estado: completado el 2026-09-03.
+
 Objetivo:
 
 - Crear y eliminar usuarios.
@@ -392,6 +398,8 @@ Criterios de aceptación:
 
 SPRINT 3 - ASIGNACIONES RBAC
 
+Estado: completado el 2026-09-03.
+
 Objetivo:
 
 - Gestionar relaciones entre usuarios, roles y permisos.
@@ -412,6 +420,8 @@ Criterios de aceptación:
 - Se aplican las protecciones administrativas aprobadas en el Sprint 0.
 
 SPRINT 4 - VALIDACION INTEGRAL Y DOCUMENTACION
+
+Estado: completado el 2026-09-03.
 
 Objetivo:
 
@@ -446,13 +456,13 @@ Criterios de aceptación:
 
 D-01. Representación de permisos en el JWT
 
-Situación actual: perms contiene UUID de permisos.
+Situación inicial: perms contenía UUID de permisos.
 
 Opciones:
 
 A. Cambiar perms para incluir nombres como users.read.
 
-Propuesta: opción A, porque hace legible el contrato y evita acoplar autorización a UUID de datos semilla. Debe aceptarse que los access tokens existentes conservarán los permisos anteriores hasta expirar.
+Decisión implementada: perms contiene nombres como users.read. Los access tokens emitidos antes del cambio conservan sus claims hasta expirar.
 
 D-02. Política de eliminación de roles y permisos
 
@@ -462,7 +472,7 @@ Opciones:
 
 B. Rechazar con 409 si existen relaciones y exigir que se retiren primero.
 
-Propuesta: opción B para evitar cambios de acceso accidentales.
+Decisión implementada: se rechaza con 409 la eliminación de roles o permisos con relaciones existentes.
 
 D-03. Protección de roles del sistema - FUERA DE ESTA FASE
 
@@ -479,15 +489,11 @@ Propuesta: sí, mediante validación transaccional para evitar dejar el sistema 
 
 D-05. Alcance de consulta de usuarios
 
-¿El listado debe incluir roles y permisos en cada elemento o solo en el detalle?
-
-Propuesta: el listado incluye roles resumidos y el detalle incluye roles y permisos efectivos. Esto limita el costo de consulta.
+Decisión implementada: el listado incluye roles resumidos y el detalle incluye roles y permisos efectivos.
 
 D-06. Paginación
 
-¿Se acepta paginación por offset con page/page_size o se requiere cursor?
-
-Propuesta: offset para este alcance, con orden estable por created_at e id.
+Decisión implementada: paginación por offset con page/page_size y orden estable.
 
 D-07. Creación administrativa de usuarios
 
@@ -499,15 +505,11 @@ Decisión: se implementa eliminación física de usuarios protegida por users.de
 
 D-09. Convención de nombres
 
-Confirmar si roles y permisos serán sensibles a mayúsculas/minúsculas.
-
-Propuesta: almacenar roles y permisos en minúsculas y rechazar nombres que no cumplan la convención acordada.
+Decisión implementada: roles y permisos se normalizan a minúsculas y se rechazan nombres inválidos.
 
 D-10. Estructura modular
 
-Confirmar si se aprueba separar handlers y rutas administrativas en módulos admin, manteniendo auth.rs para login, registro, refresh, me y JWKS.
-
-Propuesta: separar los módulos porque son responsabilidades distintas, sin cambiar el patrón arquitectónico existente.
+Decisión implementada: handlers y rutas administrativas están separados en módulos admin; auth.rs conserva login, registro, refresh, me y JWKS.
 
 D-11. Archivo de esquema
 

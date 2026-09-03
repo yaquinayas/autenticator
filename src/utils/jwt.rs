@@ -59,6 +59,7 @@ fn now_ts() -> usize {
 }
 
 pub fn init_keys(cfg: &AppConfig) -> anyhow::Result<()> {
+    anyhow::ensure!(cfg.jwt_keys.alg == "RS256", "JWT_ALG must be RS256");
     //carga PEMs
     let private_pem = fs::read(&cfg.jwt_keys.private_pem_path)?;
     let public_pem = fs::read(&cfg.jwt_keys.public_pem_path)?;
@@ -167,7 +168,7 @@ fn verify_jwt(token: &str, expected_type: TokenType) -> anyhow::Result<TokenData
     validation.set_required_spec_claims(&["exp", "iat", "sub"]);
     validation.set_audience(&["authClients"]);
     let data = decode::<Claims>(token, &keys.dec, &validation).map_err(|e| {
-        eprintln!("JWT decode error: {:?}", e);
+        eprintln!("JWT decode error: {e:?}");
         e
     })?;
     anyhow::ensure!(

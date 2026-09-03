@@ -8,7 +8,7 @@ El host y el puerto dependen de APP_HOST, APP_PORT y PORT en el ambiente donde s
 
 IMPORTANTE
 
-El backend actual permite autenticar un usuario, pero no tiene un endpoint ni una regla que confirme que ese usuario sea administrador. El claim perms contiene UUID de permisos, no sus nombres. Para restringir el panel de forma fiable se debe definir un permiso administrativo y validarlo en backend.
+El backend autoriza los endpoints administrativos mediante nombres de permisos incluidos en el claim perms. El rol admin debe tener aplicados los permisos definidos en migracionBd/admin_permissions_202609020001.sql. Después de aplicar la migración, el administrador debe iniciar sesión nuevamente para obtener los claims actualizados.
 
 1. INICIAR SESION
 
@@ -62,16 +62,13 @@ Respuesta exitosa HTTP 200:
 {
   "user_id": "<user_uuid>",
   "email": "admin@example.com",
-  "role_id": [
-    "<permission_uuid>"
+  "perms": [
+    "users.read",
+    "roles.read"
   ]
 }
 
-Limitación del contrato actual:
-
-- role_id está mal nombrado: contiene UUID de permisos, no UUID de roles.
-- La respuesta no incluye nombres de roles ni nombres de permisos.
-- El endpoint valida autenticación, pero no exige permisos administrativos.
+El endpoint valida autenticación y devuelve nombres de permisos efectivos. No devuelve los roles; estos se consultan mediante el detalle administrativo del usuario.
 
 Ejemplo curl:
 
@@ -166,12 +163,12 @@ Este endpoint confirma que el proceso HTTP responde. No verifica explícitamente
 1. Enviar correo y contraseña a POST /auth/api/login.
 2. Conservar access_token, refresh_token y expires_in.
 3. Enviar Authorization: Bearer <access_token> a GET /auth/api/me.
-4. Permitir la entrada al panel solamente si la aplicación reconoce uno de los UUID administrativos configurados temporalmente.
+4. Habilitar cada módulo y acción según los nombres incluidos en perms.
 5. Antes de expirar o después de un único HTTP 401, enviar refresh_token a POST /auth/api/refresh.
 6. Sustituir ambos tokens por el nuevo par recibido.
 7. Si refresh responde HTTP 401, borrar la sesión local y volver al login.
 
-La comparación temporal de UUID en el frontend no sustituye la autorización en backend. No deben habilitarse acciones administrativas reales hasta que existan endpoints protegidos por permisos.
+El control visual del frontend no sustituye la autorización. Cada endpoint administrativo vuelve a validar su permiso en backend.
 
 8. CLAIMS DEL ACCESS TOKEN
 
@@ -180,7 +177,7 @@ El access token contiene aproximadamente:
 {
   "sub": "<user_uuid>",
   "email": "admin@example.com",
-  "perms": ["<permission_uuid>"],
+  "perms": ["users.read", "roles.read"],
   "iat": 0,
   "exp": 0,
   "iss": "authService",
@@ -190,17 +187,123 @@ El access token contiene aproximadamente:
 
 El frontend puede usar exp para anticipar la renovación, pero debe tratar GET /auth/api/me como la fuente actual de identidad autenticada.
 
-9. ENDPOINTS QUE NO EXISTEN TODAVIA
+9. ENDPOINTS ADMINISTRATIVOS DISPONIBLES
 
+Todos requieren:
+
+Authorization: Bearer <access_token>
+
+Usuarios:
+
+GET    /auth/api/admin/users                         permiso users.read
+GET    /auth/api/admin/users/{user_id}               permiso users.read
+POST   /auth/api/admin/users                         permiso users.create
+DELETE /auth/api/admin/users/{user_id}               permiso users.delete
+PUT    /auth/api/admin/users/{user_id}/roles/{role_id}
+                                                      permiso users.roles.manage
+DELETE /auth/api/admin/users/{user_id}/roles/{role_id}
+                                                      permiso users.roles.manage
+
+Creación de usuario:
+
+{
+  "email": "user@example.com",
+  "password": "contraseña-inicial"
+}
+
+La respuesta es HTTP 201 y nunca contiene password_hash. El usuario se crea sin roles.
+
+Roles:
+
+GET    /auth/api/admin/roles                         permiso roles.read
+GET    /auth/api/admin/roles/{role_id}               permiso roles.read
+POST   /auth/api/admin/roles                         permiso roles.create
+PATCH  /auth/api/admin/roles/{role_id}               permiso roles.update
+DELETE /auth/api/admin/roles/{role_id}               permiso roles.delete
+PUT    /auth/api/admin/roles/{role_id}/permissions/{permission_id}
+                                                      permiso roles.permissions.manage
+DELETE /auth/api/admin/roles/{role_id}/permissions/{permission_id}
+                                                      permiso roles.permissions.manage
+
+Permisos:
+
+GET    /auth/api/admin/permissions                   permiso permissions.read
+GET    /auth/api/admin/permissions/{permission_id}   permiso permissions.read
+POST   /auth/api/admin/permissions                   permiso permissions.create
+PATCH  /auth/api/admin/permissions/{permission_id}   permiso permissions.update
+DELETE /auth/api/admin/permissions/{permission_id}   permiso permissions.delete
+
+Creación o actualización de rol o permiso:
+
+{
+  "name": "users.read"
+}
+
+Los nombres se almacenan en minúsculas. Los permisos deben seguir la convención recurso.accion.
+
+Parámetros de listados:
+
+?page=1&page_size=20&search=texto&sort=name&order=asc
+
+Para usuarios, sort acepta email o created_at. Para roles y permisos acepta name.
+
+Respuestas relevantes:
+
+- 201: recurso creado.
+- 204: recurso eliminado.
+- 401: access token ausente o inválido.
+- 403: permiso requerido no asignado.
+- 404: recurso inexistente.
+- 409: nombre duplicado o recurso con relaciones asignadas.
+- 422: datos o parámetros inválidos.
+
+Las asignaciones y retiros devuelven 204 y son idempotentes. Repetir la misma operación conserva el estado final sin crear duplicados ni devolver error. Si el usuario, rol o permiso indicado no existe, la respuesta es 404.
+
+10. MATRIZ ENDPOINT-PERMISO
+
+POST   /auth/api/login                                      público
+POST   /auth/api/register                                   público
+POST   /auth/api/refresh                                    público con refresh token válido
+GET    /auth/api/me                                         access token válido
+GET    /auth/api/.well-known/jwks.json                      público
+
+GET    /auth/api/admin/users                                users.read
+GET    /auth/api/admin/users/{user_id}                      users.read
+POST   /auth/api/admin/users                                users.create
+DELETE /auth/api/admin/users/{user_id}                      users.delete
+PUT    /auth/api/admin/users/{user_id}/roles/{role_id}      users.roles.manage
+DELETE /auth/api/admin/users/{user_id}/roles/{role_id}      users.roles.manage
+
+GET    /auth/api/admin/roles                                roles.read
+GET    /auth/api/admin/roles/{role_id}                      roles.read
+POST   /auth/api/admin/roles                                roles.create
+PATCH  /auth/api/admin/roles/{role_id}                      roles.update
+DELETE /auth/api/admin/roles/{role_id}                      roles.delete
+PUT    /auth/api/admin/roles/{role_id}/permissions/{permission_id}
+                                                               roles.permissions.manage
+DELETE /auth/api/admin/roles/{role_id}/permissions/{permission_id}
+                                                               roles.permissions.manage
+
+GET    /auth/api/admin/permissions                          permissions.read
+GET    /auth/api/admin/permissions/{permission_id}          permissions.read
+POST   /auth/api/admin/permissions                          permissions.create
+PATCH  /auth/api/admin/permissions/{permission_id}          permissions.update
+DELETE /auth/api/admin/permissions/{permission_id}          permissions.delete
+
+11. PRUEBA E2E
+
+La prueba integral requiere la DATABASE_URL y las claves JWT configuradas para pruebas. No se ejecuta dentro del conjunto normal para evitar escrituras accidentales en ambientes no preparados.
+
+Comando:
+
+cargo test integration_tests::admin_management_end_to_end -- --ignored --exact --nocapture
+
+La prueba crea identificadores únicos, valida autenticación, CRUD, asignaciones, idempotencia, conflictos, ausencia de password_hash y actualización de claims mediante refresh. Finalmente elimina los recursos temporales.
+
+12. ENDPOINTS QUE NO EXISTEN TODAVIA
+
+- Actualización, bloqueo o activación de usuarios.
 - Logout.
-- Listado y detalle de usuarios.
-- Creación administrativa de usuarios.
-- Actualización, bloqueo o eliminación de usuarios.
-- Gestión de roles.
-- Gestión de permisos.
-- Asignación de roles a usuarios.
-- Asignación de permisos a roles.
 - Listado o revocación de sesiones.
 - Recuperación o restablecimiento de contraseña.
 - Auditoría.
-

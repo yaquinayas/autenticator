@@ -108,7 +108,7 @@ pub async fn login(
     .fetch_optional(pool.get_ref())
     .await
     .map_err(|e| {
-        eprintln!("Database error: {}", e);
+        eprintln!("Database error: {e}");
         ErrorInternalServerError("Database query failed")
     })?;
 
@@ -128,9 +128,7 @@ pub async fn login(
         })?;
 
     match create_token_pair(&cfg, &user.id.to_string(), &user.email, &perms) {
-        Ok(tokens) => {
-            return Ok(HttpResponse::Ok().json(auth_response(&cfg, tokens)));
-        }
+        Ok(tokens) => Ok(HttpResponse::Ok().json(auth_response(&cfg, tokens))),
         Err(_) => Ok(HttpResponse::InternalServerError().finish()),
     }
 }
