@@ -70,6 +70,13 @@ Respuesta exitosa HTTP 200:
 
 El endpoint valida autenticación y devuelve nombres de permisos efectivos. No devuelve los roles; estos se consultan mediante el detalle administrativo del usuario.
 
+Respuesta validada:
+
+- Access token válido: HTTP 200 y Content-Type application/json.
+- Authorization ausente: HTTP 401 con code unauthorized.
+- Refresh token enviado como Bearer: HTTP 401 con code unauthorized.
+- Access token inválido o expirado: HTTP 401 con code unauthorized.
+
 Ejemplo curl:
 
 curl http://localhost:8080/auth/api/me \
@@ -256,6 +263,14 @@ Respuestas relevantes:
 - 404: recurso inexistente.
 - 409: nombre duplicado o recurso con relaciones asignadas.
 - 422: datos o parámetros inválidos.
+
+Errores de extracción normalizados:
+
+- JSON malformado: HTTP 400, code invalid_json.
+- Query no deserializable: HTTP 400, code invalid_query.
+- UUID o parámetros de ruta malformados: HTTP 400, code invalid_path.
+
+Todos estos errores usan Content-Type application/json y el contrato code, message y details.
 
 Las asignaciones y retiros devuelven 204 y son idempotentes. Repetir la misma operación conserva el estado final sin crear duplicados ni devolver error. Si el usuario, rol o permiso indicado no existe, la respuesta es 404.
 

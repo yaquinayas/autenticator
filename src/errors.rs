@@ -1,4 +1,4 @@
-use actix_web::{HttpResponse, ResponseError, http::StatusCode};
+use actix_web::{HttpResponse, ResponseError, http::StatusCode, web};
 use serde::Serialize;
 use serde_json::Value;
 use thiserror::Error;
@@ -13,6 +13,8 @@ pub enum ApiError {
     NotFound { code: &'static str, message: String },
     #[error("{message}")]
     Validation { code: &'static str, message: String },
+    #[error("{message}")]
+    BadRequest { code: &'static str, message: String },
     #[error("{message}")]
     Conflict { code: &'static str, message: String },
     #[error("{message}")]
@@ -51,6 +53,13 @@ impl ApiError {
     pub fn validation(message: impl Into<String>) -> Self {
         Self::Validation {
             code: "validation_error",
+            message: message.into(),
+        }
+    }
+
+    pub fn bad_request(code: &'static str, message: impl Into<String>) -> Self {
+        Self::BadRequest {
+            code,
             message: message.into(),
         }
     }
@@ -100,6 +109,7 @@ impl ApiError {
             | Self::Forbidden { code, message }
             | Self::NotFound { code, message }
             | Self::Validation { code, message }
+            | Self::BadRequest { code, message }
             | Self::Conflict { code, message }
             | Self::Internal { code, message } => (code, message),
         }
@@ -113,6 +123,7 @@ impl ResponseError for ApiError {
             Self::Forbidden { .. } => StatusCode::FORBIDDEN,
             Self::NotFound { .. } => StatusCode::NOT_FOUND,
             Self::Validation { .. } => StatusCode::UNPROCESSABLE_ENTITY,
+            Self::BadRequest { .. } => StatusCode::BAD_REQUEST,
             Self::Conflict { .. } => StatusCode::CONFLICT,
             Self::Internal { .. } => StatusCode::INTERNAL_SERVER_ERROR,
         }
@@ -126,6 +137,23 @@ impl ResponseError for ApiError {
             details: None,
         })
     }
+}
+
+pub fn json_config() -> web::JsonConfig {
+    web::JsonConfig::default()
+        .error_handler(|_, _| ApiError::bad_request("invalid_json", "Invalid JSON payload").into())
+}
+
+pub fn query_config() -> web::QueryConfig {
+    web::QueryConfig::default().error_handler(|_, _| {
+        ApiError::bad_request("invalid_query", "Invalid query parameters").into()
+    })
+}
+
+pub fn path_config() -> web::PathConfig {
+    web::PathConfig::default().error_handler(|_, _| {
+        ApiError::bad_request("invalid_path", "Invalid path parameters").into()
+    })
 }
 
 impl From<sqlx::Error> for ApiError {

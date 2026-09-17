@@ -26,3 +26,5 @@
 .envRender
 .envGcp
 .envDockerLocal
+*.txt
+

@@ -441,6 +441,8 @@ Criterios de aceptación:
 - Los escenarios 401, 403, 404, 409 y 422 están cubiertos.
 - La documentación coincide con las rutas y DTO implementados.
 - El frontend puede listar usuarios y administrar RBAC sin acceder directamente a PostgreSQL.
+- Los errores de JSON, query y parámetros de ruta usan el contrato JSON uniforme.
+- GET /auth/api/me devuelve user_id, email y nombres de permisos; rechaza refresh tokens.
 
 11. VALIDACIONES TECNICAS POR CAMBIO
 

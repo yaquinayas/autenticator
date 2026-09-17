@@ -39,15 +39,18 @@ async fn admin_management_end_to_end() {
     let permissions = rbac::get_permission_for_user(&pool, &admin_id)
         .await
         .unwrap();
-    let admin_token = create_token_pair(&cfg, &admin_id.to_string(), &admin_email, &permissions)
-        .unwrap()
-        .access_token;
-    let bearer = format!("Bearer {admin_token}");
+    let admin_tokens =
+        create_token_pair(&cfg, &admin_id.to_string(), &admin_email, &permissions).unwrap();
+    let bearer = format!("Bearer {}", admin_tokens.access_token);
+    let refresh_bearer = format!("Bearer {}", admin_tokens.refresh_token);
 
     let app = test::init_service(
         App::new()
             .app_data(web::Data::new(pool.clone()))
             .app_data(web::Data::new(cfg.clone()))
+            .app_data(crate::errors::json_config())
+            .app_data(crate::errors::query_config())
+            .app_data(crate::errors::path_config())
             .configure(routes::init),
     )
     .await;
@@ -60,6 +63,67 @@ async fn admin_management_end_to_end() {
     )
     .await
     .status();
+
+    let me_response = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/auth/api/me")
+            .insert_header(("Authorization", bearer.as_str()))
+            .to_request(),
+    )
+    .await;
+    let me_status = me_response.status();
+    let me: Value = test::read_body_json(me_response).await;
+    let me_is_correct = me["user_id"] == admin_id.to_string()
+        && me["email"] == admin_email
+        && me["perms"]
+            .as_array()
+            .is_some_and(|items| items.iter().any(|permission| permission == "users.read"));
+
+    let me_with_refresh = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/auth/api/me")
+            .insert_header(("Authorization", refresh_bearer.as_str()))
+            .to_request(),
+    )
+    .await
+    .status();
+
+    let invalid_path_response = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/auth/api/admin/users/not-a-uuid")
+            .insert_header(("Authorization", bearer.as_str()))
+            .to_request(),
+    )
+    .await;
+    let invalid_path_status = invalid_path_response.status();
+    let invalid_path: Value = test::read_body_json(invalid_path_response).await;
+
+    let invalid_query_response = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/auth/api/admin/users?page=abc")
+            .insert_header(("Authorization", bearer.as_str()))
+            .to_request(),
+    )
+    .await;
+    let invalid_query_status = invalid_query_response.status();
+    let invalid_query: Value = test::read_body_json(invalid_query_response).await;
+
+    let invalid_json_response = test::call_service(
+        &app,
+        test::TestRequest::post()
+            .uri("/auth/api/admin/users")
+            .insert_header(("Authorization", bearer.as_str()))
+            .insert_header(("Content-Type", "application/json"))
+            .set_payload("{invalid")
+            .to_request(),
+    )
+    .await;
+    let invalid_json_status = invalid_json_response.status();
+    let invalid_json: Value = test::read_body_json(invalid_json_response).await;
 
     let target_email = format!("codex-e2e-user-{suffix}@example.com");
     let response = test::call_service(
@@ -260,6 +324,15 @@ async fn admin_management_end_to_end() {
         .unwrap();
 
     assert_eq!(unauthorized, StatusCode::UNAUTHORIZED);
+    assert_eq!(me_status, StatusCode::OK);
+    assert!(me_is_correct);
+    assert_eq!(me_with_refresh, StatusCode::UNAUTHORIZED);
+    assert_eq!(invalid_path_status, StatusCode::BAD_REQUEST);
+    assert_eq!(invalid_path["code"], "invalid_path");
+    assert_eq!(invalid_query_status, StatusCode::BAD_REQUEST);
+    assert_eq!(invalid_query["code"], "invalid_query");
+    assert_eq!(invalid_json_status, StatusCode::BAD_REQUEST);
+    assert_eq!(invalid_json["code"], "invalid_json");
     assert_eq!(create_user_status, StatusCode::CREATED);
     assert_eq!(create_role_status, StatusCode::CREATED);
     assert_eq!(create_permission_status, StatusCode::CREATED);

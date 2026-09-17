@@ -50,6 +50,9 @@ async fn main() -> std::io::Result<()> {
             )
             .app_data(pool_data.clone())
             .app_data(cfg_data.clone())
+            .app_data(errors::json_config())
+            .app_data(errors::query_config())
+            .app_data(errors::path_config())
             .configure(routes::init)
     })
     .bind(("0.0.0.0", port))?
