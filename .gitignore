@@ -8,6 +8,8 @@
 !/migracionBd/202609250001_auth_schema.down.sql
 !/migracionBd/202609250002_auth_seed.up.sql
 !/migracionBd/202609250002_auth_seed.down.sql
+!/migracionBd/202609250003_refresh_token_hash_index.up.sql
+!/migracionBd/202609250003_refresh_token_hash_index.down.sql
 # Ignorar binarios generados
 **/*.rs.bk
 **/*.exe

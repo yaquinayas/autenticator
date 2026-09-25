@@ -150,6 +150,14 @@ async fn admin_management_end_to_end() {
     .await;
     let login: Value = test::read_body_json(login_response).await;
     let refresh_token = login["refresh_token"].as_str().unwrap().to_string();
+    let persisted_refresh: (bool, bool) = sqlx::query_as(
+        "SELECT EXISTS(SELECT 1 FROM refresh_tokens WHERE user_id = $1 AND token_hash = encode(digest($2, 'sha256'), 'hex')), NOT EXISTS(SELECT 1 FROM refresh_tokens WHERE token_hash = $2)",
+    )
+    .bind(Uuid::parse_str(user_id).unwrap())
+    .bind(&refresh_token)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
 
     let role_name = format!("e2e_role_{suffix}");
     let response = test::call_service(
@@ -337,6 +345,8 @@ async fn admin_management_end_to_end() {
     assert_eq!(create_role_status, StatusCode::CREATED);
     assert_eq!(create_permission_status, StatusCode::CREATED);
     assert!(!password_was_exposed);
+    assert!(persisted_refresh.0);
+    assert!(persisted_refresh.1);
     assert_eq!(assign_user_role_first, StatusCode::NO_CONTENT);
     assert_eq!(assign_user_role_second, StatusCode::NO_CONTENT);
     assert_eq!(assign_role_permission_first, StatusCode::NO_CONTENT);

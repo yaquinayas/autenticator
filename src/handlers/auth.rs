@@ -89,6 +89,7 @@ pub async fn register(
 
     let tokens = create_token_pair(&cfg, &id.to_string(), &req.email, &perms)
         .map_err(ErrorInternalServerError)?;
+    persist_refresh_token(pool.get_ref(), id, &tokens.refresh_token).await?;
 
     Ok(HttpResponse::Ok().json(auth_response(&cfg, tokens)))
 }
@@ -127,10 +128,11 @@ pub async fn login(
             actix_web::error::ErrorInternalServerError("RBAC fetch")
         })?;
 
-    match create_token_pair(&cfg, &user.id.to_string(), &user.email, &perms) {
-        Ok(tokens) => Ok(HttpResponse::Ok().json(auth_response(&cfg, tokens))),
-        Err(_) => Ok(HttpResponse::InternalServerError().finish()),
-    }
+    let tokens = create_token_pair(&cfg, &user.id.to_string(), &user.email, &perms)
+        .map_err(ErrorInternalServerError)?;
+    persist_refresh_token(pool.get_ref(), user.id, &tokens.refresh_token).await?;
+
+    Ok(HttpResponse::Ok().json(auth_response(&cfg, tokens)))
 }
 
 #[post("/refresh")]
@@ -172,6 +174,34 @@ fn auth_response(cfg: &AppConfig, tokens: crate::utils::jwt::TokenPair) -> AuthR
         token_type: "Bearer".to_string(),
         expires_in: cfg.jwt_expiration_seconds,
     }
+}
+
+async fn persist_refresh_token<'e, E>(
+    executor: E,
+    user_id: Uuid,
+    refresh_token: &str,
+) -> Result<(), actix_web::Error>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Postgres>,
+{
+    let claims = verify_refresh_jwt(refresh_token)
+        .map_err(|_| ErrorInternalServerError("Generated refresh token is invalid"))?
+        .claims;
+
+    sqlx::query(
+        "INSERT INTO refresh_tokens (user_id, token_hash, expires_at) VALUES ($1, encode(digest($2, 'sha256'), 'hex'), to_timestamp($3))",
+    )
+    .bind(user_id)
+    .bind(refresh_token)
+    .bind(claims.exp as i64)
+    .execute(executor)
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, "Error persisting refresh token");
+        ErrorInternalServerError("Persisting refresh token failed")
+    })?;
+
+    Ok(())
 }
 
 #[get("/.well-known/jwks.json")]
