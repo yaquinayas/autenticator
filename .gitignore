@@ -4,6 +4,10 @@
 /migracionBd/*
 !/migracionBd/squema.sql
 !/migracionBd/admin_permissions_202609020001.sql
+!/migracionBd/202609250001_auth_schema.up.sql
+!/migracionBd/202609250001_auth_schema.down.sql
+!/migracionBd/202609250002_auth_seed.up.sql
+!/migracionBd/202609250002_auth_seed.down.sql
 # Ignorar binarios generados
 **/*.rs.bk
 **/*.exe
@@ -27,4 +31,4 @@
 .envGcp
 .envDockerLocal
 *.txt
-
+!appcontable.txt

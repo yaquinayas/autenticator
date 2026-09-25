@@ -1,0 +1,362 @@
+// =========================
+// DECISIONES DE ARQUITECTURA
+// =========================
+// 2026-09-25
+// - persona pertenece exclusivamente al servicio contable.
+// - La autenticación y autorización pertenecen exclusivamente a authserviceb.
+// - El esquema de auth conserva nombres en inglés y UUID para ser compatible
+//   con el código existente.
+// - rol/persona_rol expresan roles de negocio (SOCIO, PRESTATARIO, PRESTAMISTA).
+//   No equivalen a auth.roles, que controla permisos de acceso a las APIs.
+// - Los servicios se vinculan por auth_user_id sin FK entre bases de datos.
+// - Un backfill crea o enlaza cuentas mediante un proceso controlado; no copia
+//   la tabla persona dentro de la base de autenticación.
+
+// =========================
+// PERSONAS Y ROLES
+// =========================
+
+
+Table persona {
+ id int [pk, increment]
+ nombres varchar
+ apellidos varchar
+ tipo_documento varchar
+ numero_documento varchar [unique]
+ telefono varchar
+ direccion varchar
+ created_at timestamp
+}
+
+
+Table rol {
+ id int [pk, increment]
+ nombre varchar [unique] // SOCIO, PRESTATARIO(cliente), PRESTAMISTA
+}
+
+
+Table persona_rol {
+ id_persona int
+ id_rol int
+
+
+ Indexes {
+   (id_persona, id_rol) [pk]
+ }
+}
+
+
+// =========================
+// CUENTAS Y MOVIMIENTOS
+// =========================
+
+
+Table cuenta {
+ id int [pk, increment]
+ id_persona int
+ tipo_cuenta int // SOCIO, PRESTAMO, CAJA
+ saldo bigint // centavos
+ created_at timestamp
+}
+
+
+Table tipo_cuenta {
+ id int [pk]
+ nombre varchar // SOCIO, PRESTAMO, CAJA
+}
+
+
+Table movimiento {
+ id int [pk, increment]
+ id_cuenta int
+ tipo varchar // APORTE, ABONO, RETIRO, DIVIDENDO, CONDONACION
+ monto bigint // centavos (+/-)
+ fecha timestamp
+ referencia varchar
+}
+
+
+// =========================
+// PRÉSTAMOS
+// =========================
+
+
+Table estado_prestamo {
+ id int [pk, increment]
+ nombre varchar // REGISTRADO, ACTIVO, CERRADO, CANCELADO
+}
+
+
+Table situacion_prestamo {
+ id int [pk, increment]
+ nombre varchar // AL_DIA, EN_MORA, REFINANCIADO
+}
+
+
+Table prestamo {
+ id int [pk, increment]
+ id_cuenta int
+ id_prestatario int
+ monto_total bigint // centavos
+ tasa_interes numeric // porcentaje
+ plazo_meses int
+ fecha_desembolso date
+ id_estado int
+ id_situacion int
+}
+
+
+// =========================
+// CUOTAS
+// =========================
+
+
+Table cuota {
+ id int [pk, increment]
+ id_prestamo int
+ numero int
+ fecha_vencimiento date
+ capital bigint
+ interes bigint
+ estado int // PENDIENTE, PAGADA, VENCIDA
+}
+
+
+Table estado_cuota {
+ id int [pk]
+ nombre varchar
+}
+
+
+// =========================
+// ACUERDOS Y EVENTOS
+// =========================
+
+
+Table acuerdo {
+ id int [pk, increment]
+ id_prestamo int
+ tipo varchar // AJUSTE_TASA, REFINANCIACION, CONDONACION
+ fecha date
+ tasa_anterior numeric
+ tasa_nueva numeric
+ plazo_anterior int
+ plazo_nuevo int
+ observacion varchar
+}
+
+
+Table evento_prestamo {
+ id int [pk, increment]
+ id_prestamo int
+ tipo varchar // MORA, CONGELACION, REFINANCIACION
+ fecha timestamp
+ descripcion varchar
+}
+
+
+// =========================
+// SCORE / REPUTACIÓN
+// =========================
+
+
+Table evaluacion_prestamo {
+ id int [pk, increment]
+ id_prestamo int
+ id_persona int
+ score int // 0 - 100
+ fecha date
+ observacion varchar
+}
+
+
+Table factor_score {
+ id int [pk, increment]
+ nombre varchar // PUNTUALIDAD, MORA, REFINANCIACION
+ peso int
+}
+
+
+Table evaluacion_factor {
+ id_evaluacion int
+ id_factor int
+ valor int
+
+
+ Indexes {
+   (id_evaluacion, id_factor) [pk]
+ }
+}
+
+
+// =========================
+// COBRANZA
+// =========================
+
+
+Table aviso_cobranza {
+ id int [pk, increment]
+ id_prestamo int
+ fecha timestamp
+ intento int
+ observacion varchar
+}
+
+
+// =========================
+// IDENTIDAD EXTERNA Y AUDITORÍA
+// =========================
+
+// El servicio contable es propietario de persona y de sus datos de negocio.
+// El servicio auth es propietario de users, roles, permissions, user_roles,
+// role_permissions y refresh_tokens. Estas tablas no se duplican aquí.
+//
+// auth_user_id referencia de forma lógica a auth.users.id (UUID). No debe
+// existir una FK entre bases de datos. La vinculación se valida mediante API
+// durante el aprovisionamiento de la cuenta.
+Table persona_auth {
+ id_persona int
+ auth_user_id uuid [unique]
+ created_at timestamp
+ Indexes {
+   (id_persona) [pk]
+ }
+}
+
+Table auditoria {
+ id int [pk, increment]
+ entidad varchar
+ id_entidad int
+ accion varchar
+ fecha timestamp
+ auth_user_id uuid // Identidad externa de auth; sin FK entre servicios
+}
+
+
+Table empleo {
+ id int [pk, increment]
+ nombre varchar
+ sector varchar
+}
+
+
+Table persona_empleo {
+ id_persona int
+ id_empleo int
+ fecha_inicio date
+ fecha_fin date
+}
+// =========================
+// RELACIONES
+// =========================
+Ref: persona.id < persona_rol.id_persona
+Ref: rol.id < persona_rol.id_rol
+Ref: persona.id - persona_auth.id_persona
+
+
+Ref: persona.id < cuenta.id_persona
+Ref: cuenta.id < movimiento.id_cuenta
+
+
+Ref: cuenta.id < prestamo.id_cuenta
+Ref: persona.id < prestamo.id_prestatario
+Ref: estado_prestamo.id < prestamo.id_estado
+Ref: situacion_prestamo.id < prestamo.id_situacion
+
+
+Ref: prestamo.id < cuota.id_prestamo
+Ref: prestamo.id < acuerdo.id_prestamo
+Ref: prestamo.id < evento_prestamo.id_prestamo
+
+
+Ref: prestamo.id < evaluacion_prestamo.id_prestamo
+Ref: persona.id < evaluacion_prestamo.id_persona
+
+
+Ref: evaluacion_prestamo.id < evaluacion_factor.id_evaluacion
+Ref: factor_score.id < evaluacion_factor.id_factor
+
+
+Ref: prestamo.id < aviso_cobranza.id_prestamo
+
+
+Ref: usuario_sistema.id < auditoria.id_usuario
+
+
+Ref: persona.id < persona_empleo.id_persona
+Ref: empleo.id < persona_empleo.id_empleo
+
+
+Ref: permiso.id_permiso < role_permiso.id_permiso
+Ref:  roles_sistema.id < role_permiso.id_role
+
+
+
+
+
+
+Ref: "estado_cuota"."id" < "cuota"."estado"
+
+
+Ref: "tipo_cuenta"."id" < "cuenta"."tipo_cuenta"
+
+
+====================
+OBSERVACIONES: INTEGRACIÓN CON SERVICIO DE AUTENTICACIÓN
+====================
+
+1) Modelo de usuario
+- Mantener `persona` como entidad principal de datos personales, y mapearla a una entidad `usuario_sistema` (o `user`) que contenga los datos de autenticación.
+- `usuario_sistema` debe incluir: `id`, `id_persona` (FK), `username` (único), `email` (único), `password_hash`, `is_active`, `created_at`, `last_login`, `failed_attempts`, `locked_until`.
+
+2) Roles y permisos
+- Usar tablas explícitas `roles_sistema`, `permiso`, `role_permiso`, `usuario_roles` (ya propuestas). Asegurar índices sobre relaciones para consultas rápidas.
+- Implementar permisos a nivel de operación para acciones sensibles (crear/editar/eliminar préstamo, movimientos, auditoría).
+
+3) Auditoría y trazabilidad
+- Todas las tablas transaccionales importantes (`movimiento`, `prestamo`, `cuota`, `acuerdo`) deben tener campos opcionales `created_by`, `updated_by` que referencien a `usuario_sistema.id`.
+- La tabla `auditoria` debe registrar acciones del usuario (ya existe; asegurar FK a `usuario_sistema`).
+
+4) Tokens y sesiones
+- Diseñar endpoints en el servicio de autenticación: `POST /login`, `POST /refresh`, `POST /logout`, `POST /revoke`, `GET /me`, `POST /password-reset`.
+- Usar JWTs de acceso cortos y refresh tokens persistidos en DB (`refresh_tokens` con `id_usuario`, `token_hash`, `expires_at`, `revoked_at`) para permitir revocación y logout.
+
+5) Seguridad de credenciales
+- Almacenar solo `password_hash` con algoritmo fuerte (Argon2id o bcrypt con parámetros seguros). No almacenar contraseñas en claro.
+- Implementar verificación de email, políticas de contraseña, bloqueo por intentos fallidos y MFA opcional.
+
+6) Migraciones y backfill
+- Crear migraciones para añadir/ajustar tablas/columnas: `usuario_sistema` (si no existe), `refresh_tokens`, columnas `created_by`/`updated_by`.
+- Backfill: mapear personas existentes a usuarios (decidir reglas para username/email) y marcar cuentas inactivas si no hay credenciales.
+
+7) Integración con servicio existente
+- Exponer en el auth service endpoints para gestión de usuarios y roles; usar auth middleware en la API contable para validar scopes/permissions.
+- Adoptar un esquema de autorización por rol y permiso (RBAC) y considerar claims en el JWT para optimizar verificaciones.
+
+8) Operacional y despliegue
+- Gestionar secretos (claves JWT) con vault/secret manager; TLS obligatorio; rate limiting en login; logging de seguridad.
+- Plan de rotación de claves y endpoint para invalidar tokens tras rotación.
+
+9) Consideraciones de diseño de DB
+- Añadir índices en `usuario_sistema.username`, `usuario_sistema.email`, `usuario_roles.id_usuario`, `role_permiso.id_role`.
+- FK entre `persona.id` y `usuario_sistema.id_persona` para mantener integridad referencial.
+
+10) Prioridad mínima para lanzar integración
+- 1) tabla `usuario_sistema` y `usuario_roles` + indices
+- 2) endpoints de login/refresh + generación de JWT
+- 3) `created_by`/`updated_by` en tablas transaccionales y ajuste de `auditoria`
+- 4) refresh token storage y revocación
+
+Si quieres, implemento las migraciones SQL y propongo el esquema exacto (DDL) y los endpoints en el servicio `authserviceb` para que quede listo para pruebas.
+
+VALIDACIÓN DE RECOMENDACIONES
+- Las recomendaciones son coherentes con los requisitos del servicio contable. Cambios menores sugeridos:
+  - Renombrar `activo` a `is_active` y `username`/`email` como campos únicos en `usuario_sistema`.
+  - Añadir tabla `refresh_tokens` con `token_hash` para permitir revocación segura.
+  - Añadir columnas opcionales `created_by`/`updated_by` (INT REFERENCES `usuario_sistema(id)`) en tablas transaccionales.
+  - Usar `password_hash` con Argon2id (preferible) o bcrypt y almacenar solo hashes.
+  - Usar JWTs de acceso cortos (p. ej. 15m) y refresh tokens persistidos con hashing.
+  - Asegurar índices para búsquedas frecuentes: `usuario_sistema(username)`, `usuario_sistema(email)`, `usuario_roles(id_usuario)`.
+
+Si estás de acuerdo, ya generé un `roadmapSupportContable.txt` por sprints y el DDL `squema_sup_contable.sql` para el servicio de autenticación.
+
