@@ -148,13 +148,28 @@ pub async fn refresh(
         .claims;
     let user_id = Uuid::parse_str(&claims.sub)
         .map_err(|_| actix_web::error::ErrorUnauthorized("Invalid refresh token"))?;
+    let mut tx = pool.begin().await.map_err(ErrorInternalServerError)?;
+    let stored_token = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM refresh_tokens WHERE user_id = $1 AND token_hash = encode(digest($2, 'sha256'), 'hex') AND is_revoked = false AND expires_at > now() FOR UPDATE",
+    )
+    .bind(user_id)
+    .bind(&req.refresh_token)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(ErrorInternalServerError)?
+    .ok_or_else(|| actix_web::error::ErrorUnauthorized("Invalid or revoked refresh token"))?;
+
     let email = sqlx::query_scalar::<_, String>("SELECT email FROM users WHERE id = $1")
         .bind(user_id)
-        .fetch_optional(pool.get_ref())
+        .fetch_optional(&mut *tx)
         .await
         .map_err(ErrorInternalServerError)?
         .ok_or_else(|| actix_web::error::ErrorUnauthorized("Invalid refresh token"))?;
-    let perms = rbac::get_permission_for_user(pool.get_ref(), &user_id)
+    let perms = sqlx::query_scalar::<_, String>(
+        "SELECT DISTINCT p.name FROM role_permissions rp JOIN user_roles ur ON ur.role_id = rp.role_id JOIN permissions p ON p.id = rp.permission_id WHERE ur.user_id = $1 ORDER BY p.name",
+    )
+        .bind(user_id)
+        .fetch_all(&mut *tx)
         .await
         .map_err(|e| {
             tracing::error!(error = %e, "rbac fetch");
@@ -162,8 +177,39 @@ pub async fn refresh(
         })?;
     let tokens =
         create_token_pair(&cfg, &claims.sub, &email, &perms).map_err(ErrorInternalServerError)?;
+    sqlx::query("UPDATE refresh_tokens SET is_revoked = true WHERE id = $1")
+        .bind(stored_token)
+        .execute(&mut *tx)
+        .await
+        .map_err(ErrorInternalServerError)?;
+    persist_refresh_token(&mut *tx, user_id, &tokens.refresh_token).await?;
+    tx.commit().await.map_err(ErrorInternalServerError)?;
 
     Ok(HttpResponse::Ok().json(auth_response(&cfg, tokens)))
+}
+
+#[post("/logout")]
+pub async fn logout(
+    pool: web::Data<PgPool>,
+    payload: web::Json<RefreshRequest>,
+) -> Result<impl Responder, actix_web::Error> {
+    let req = payload.into_inner();
+    let claims = verify_refresh_jwt(&req.refresh_token)
+        .map_err(|_| actix_web::error::ErrorUnauthorized("Invalid or expired refresh token"))?
+        .claims;
+    let user_id = Uuid::parse_str(&claims.sub)
+        .map_err(|_| actix_web::error::ErrorUnauthorized("Invalid refresh token"))?;
+
+    sqlx::query(
+        "UPDATE refresh_tokens SET is_revoked = true WHERE user_id = $1 AND token_hash = encode(digest($2, 'sha256'), 'hex') AND is_revoked = false",
+    )
+    .bind(user_id)
+    .bind(&req.refresh_token)
+    .execute(pool.get_ref())
+    .await
+    .map_err(ErrorInternalServerError)?;
+
+    Ok(HttpResponse::NoContent().finish())
 }
 
 fn auth_response(cfg: &AppConfig, tokens: crate::utils::jwt::TokenPair) -> AuthResponse {

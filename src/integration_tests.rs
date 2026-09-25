@@ -260,12 +260,40 @@ async fn admin_management_end_to_end() {
     let refresh_status = refresh_response.status();
     let refreshed: Value = test::read_body_json(refresh_response).await;
     let refreshed_access = refreshed["access_token"].as_str().unwrap();
+    let rotated_refresh_token = refreshed["refresh_token"].as_str().unwrap().to_string();
     let refreshed_claims = crate::utils::jwt::verify_jwt_rs256(refreshed_access).unwrap();
     let refresh_has_permission = refreshed_claims
         .claims
         .perms
         .iter()
         .any(|permission| permission == &permission_name);
+    let old_refresh_status = test::call_service(
+        &app,
+        test::TestRequest::post()
+            .uri("/auth/api/refresh")
+            .set_json(json!({"refresh_token": refresh_token}))
+            .to_request(),
+    )
+    .await
+    .status();
+    let logout_status = test::call_service(
+        &app,
+        test::TestRequest::post()
+            .uri("/auth/api/logout")
+            .set_json(json!({"refresh_token": rotated_refresh_token}))
+            .to_request(),
+    )
+    .await
+    .status();
+    let logged_out_refresh_status = test::call_service(
+        &app,
+        test::TestRequest::post()
+            .uri("/auth/api/refresh")
+            .set_json(json!({"refresh_token": rotated_refresh_token}))
+            .to_request(),
+    )
+    .await
+    .status();
 
     let conflict = test::call_service(
         &app,
@@ -356,6 +384,9 @@ async fn admin_management_end_to_end() {
     assert!(detail_has_permission);
     assert_eq!(refresh_status, StatusCode::OK);
     assert!(refresh_has_permission);
+    assert_eq!(old_refresh_status, StatusCode::UNAUTHORIZED);
+    assert_eq!(logout_status, StatusCode::NO_CONTENT);
+    assert_eq!(logged_out_refresh_status, StatusCode::UNAUTHORIZED);
     assert_eq!(conflict, StatusCode::CONFLICT);
     assert_eq!(remove_role_permission_first, StatusCode::NO_CONTENT);
     assert_eq!(remove_role_permission_second, StatusCode::NO_CONTENT);

@@ -8,6 +8,7 @@ use jsonwebtoken::{
 use once_cell::sync::OnceCell;
 use rsa::traits::PublicKeyParts;
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Claims {
@@ -18,6 +19,8 @@ pub struct Claims {
     pub iat: usize,
     pub iss: String,
     pub aud: String,
+    #[serde(default)]
+    pub jti: String,
     #[serde(default)]
     pub token_type: TokenType,
 }
@@ -145,6 +148,7 @@ fn create_jwt(
         exp,
         iss: cfg.service_name.clone(),
         aud: "authClients".to_string(),
+        jti: Uuid::new_v4().to_string(),
         token_type,
     };
 
