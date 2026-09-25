@@ -41,3 +41,4 @@
 *.txt
 !appcontable.txt
 !roadmapSupportContable.txt
+!endpointAuthAdmin_v2.txt

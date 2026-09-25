@@ -1,0 +1,446 @@
+CONTRATO DE INTEGRACION AUTH V2
+
+Objetivo
+
+Este documento define cómo deben consumir authserviceb:
+
+1. El backend del servicio contable.
+2. El frontend de la aplicación contable.
+
+No incluye verificación de correo, MFA, recuperación de contraseña ni integración
+con proveedores externos. Esas funciones quedan como trabajo futuro.
+
+
+1. DIRECCIONES Y PREFIJOS
+
+Desarrollo local:
+
+http://localhost:8080
+
+Prefijos:
+
+- Autenticación: /auth/api
+- Administración: /auth/api/admin
+- Salud: /health
+
+La URL debe configurarse por ambiente. No debe quedar fija en el frontend ni en
+el backend contable.
+
+
+2. RESPONSABILIDADES
+
+authserviceb:
+
+- Credenciales y hashes de contraseña.
+- Emisión y verificación criptográfica de JWT.
+- Refresh tokens, sesiones, roles y permisos.
+- Auditoría de autenticación.
+
+Backend contable:
+
+- persona, persona_auth y datos contables.
+- Validación local de access tokens mediante JWKS.
+- Autorización de cada operación contable mediante el claim perms.
+- Auditoría de operaciones contables.
+
+Frontend contable:
+
+- Formulario de login.
+- Conservación y rotación del par de tokens.
+- Envío del access token al backend correspondiente.
+- Ocultamiento de acciones no permitidas basado en perms.
+
+El frontend no es una frontera de seguridad. Los backends siempre deben volver
+a validar el token y el permiso requerido.
+
+
+3. TOKENS
+
+El login, registro y refresh responden:
+
+{
+  "token": "<access_token>",
+  "access_token": "<access_token>",
+  "refresh_token": "<refresh_token>",
+  "token_type": "Bearer",
+  "expires_in": 3600
+}
+
+token es un alias temporal de access_token. Las integraciones nuevas deben usar
+access_token.
+
+Claims relevantes del access token:
+
+{
+  "sub": "<user_uuid>",
+  "email": "user@example.com",
+  "perms": ["prestamo.read", "prestamo.create"],
+  "iat": 0,
+  "exp": 0,
+  "iss": "authService",
+  "aud": "authClients",
+  "jti": "<token_uuid>",
+  "token_type": "access"
+}
+
+El refresh token tiene token_type igual a refresh. No debe aceptarse como Bearer
+en rutas protegidas.
+
+
+4. INTEGRACION DEL BACKEND CONTABLE
+
+4.1 Obtener claves públicas
+
+GET /auth/api/.well-known/jwks.json
+
+Autenticación: pública.
+
+El backend contable debe almacenar las claves en caché y volver a consultar JWKS
+cuando reciba un kid desconocido. No debe solicitar JWKS en cada petición.
+
+4.2 Validar access tokens
+
+Para cada petición protegida:
+
+1. Leer Authorization: Bearer <access_token>.
+2. Leer kid del encabezado JWT.
+3. Resolver la clave RSA correspondiente desde JWKS.
+4. Verificar firma RS256.
+5. Verificar exp.
+6. Verificar aud igual a authClients.
+7. Verificar token_type igual a access.
+8. Validar que sub sea un UUID.
+9. Exigir el permiso correspondiente en perms.
+
+No se debe confiar en email, sub o perms antes de validar la firma.
+
+4.3 Identidad contable
+
+sub contiene auth.users.id. El backend contable obtiene la persona asociada en
+su propia tabla persona_auth:
+
+SELECT id_persona
+FROM persona_auth
+WHERE auth_user_id = :sub;
+
+No existe una FK entre las bases de auth y contabilidad. Si no existe asociación,
+el backend contable debe responder 403 o el error de negocio definido para una
+cuenta sin persona vinculada.
+
+4.4 Policies iniciales sugeridas
+
+- prestamo.read: consultar préstamos.
+- prestamo.create: crear préstamos.
+- prestamo.update: modificar préstamos.
+- movimiento.read: consultar movimientos.
+- movimiento.create: registrar movimientos.
+- persona.read: consultar personas.
+- persona.update: modificar personas.
+
+Estos permisos son un contrato propuesto para el servicio contable. Deben
+crearse en auth mediante los endpoints administrativos antes de asignarlos.
+
+4.5 Respuestas del backend contable
+
+- 401: token ausente, inválido, vencido o con token_type incorrecto.
+- 403: token válido sin el permiso requerido o sin persona vinculada.
+
+El backend contable no debe enviar el refresh token a authserviceb. La renovación
+de sesión corresponde al frontend.
+
+
+5. INTEGRACION DEL FRONTEND CONTABLE
+
+5.1 Login
+
+POST /auth/api/login
+Content-Type: application/json
+
+{
+  "email": "user@example.com",
+  "password": "password"
+}
+
+Respuesta: contrato de tokens descrito en la sección 3.
+
+Credenciales incorrectas o cuenta bloqueada temporalmente:
+
+- HTTP 401
+- Cuerpo actual en texto plano: Invalid email or password
+
+El mensaje es deliberadamente genérico.
+
+5.2 Usuario autenticado
+
+GET /auth/api/me
+Authorization: Bearer <access_token>
+
+Respuesta HTTP 200:
+
+{
+  "user_id": "<user_uuid>",
+  "email": "user@example.com",
+  "perms": ["prestamo.read"]
+}
+
+Usar esta respuesta para inicializar la sesión y habilitar módulos visuales.
+
+5.3 Refresh con rotación
+
+POST /auth/api/refresh
+Content-Type: application/json
+
+{
+  "refresh_token": "<refresh_token_actual>"
+}
+
+Al recibir HTTP 200 se deben reemplazar inmediatamente access_token y
+refresh_token. El refresh token anterior queda revocado y no puede reutilizarse.
+
+Si responde 401, eliminar ambos tokens y regresar al login. El frontend puede
+intentar refresh una sola vez después de un 401; no debe crear ciclos infinitos.
+
+5.4 Logout
+
+POST /auth/api/logout
+Content-Type: application/json
+
+{
+  "refresh_token": "<refresh_token_actual>"
+}
+
+Respuesta exitosa: HTTP 204 sin cuerpo.
+
+Después de la respuesta se deben borrar ambos tokens locales. El access token ya
+emitido puede seguir siendo válido hasta expirar; los endpoints deben usar una
+duración corta para limitar esa ventana.
+
+5.5 Registro público
+
+POST /auth/api/register
+
+{
+  "email": "user@example.com",
+  "password": "password"
+}
+
+Respuesta HTTP 200: contrato de tokens. El usuario recibe el rol user.
+
+El registro no crea persona. El servicio contable debe ejecutar posteriormente
+el flujo de vinculación en persona_auth.
+
+
+6. PANEL ADMINISTRATIVO DEL FRONTEND
+
+Todas las rutas requieren:
+
+Authorization: Bearer <access_token>
+
+Usuarios:
+
+GET    /auth/api/admin/users                         users.read
+GET    /auth/api/admin/users/{user_id}               users.read
+POST   /auth/api/admin/users                         users.create
+DELETE /auth/api/admin/users/{user_id}               users.delete
+PUT    /auth/api/admin/users/{user_id}/roles/{role_id}
+                                                      users.roles.manage
+DELETE /auth/api/admin/users/{user_id}/roles/{role_id}
+                                                      users.roles.manage
+
+Crear usuario:
+
+{
+  "email": "user@example.com",
+  "password": "contraseña-inicial"
+}
+
+Respuesta HTTP 201. No contiene password_hash. El usuario administrativo se crea
+sin roles; deben asignarse después.
+
+Roles:
+
+GET    /auth/api/admin/roles                         roles.read
+GET    /auth/api/admin/roles/{role_id}               roles.read
+POST   /auth/api/admin/roles                         roles.create
+PATCH  /auth/api/admin/roles/{role_id}               roles.update
+DELETE /auth/api/admin/roles/{role_id}               roles.delete
+PUT    /auth/api/admin/roles/{role_id}/permissions/{permission_id}
+                                                      roles.permissions.manage
+DELETE /auth/api/admin/roles/{role_id}/permissions/{permission_id}
+                                                      roles.permissions.manage
+
+Permisos:
+
+GET    /auth/api/admin/permissions                   permissions.read
+GET    /auth/api/admin/permissions/{permission_id}   permissions.read
+POST   /auth/api/admin/permissions                   permissions.create
+PATCH  /auth/api/admin/permissions/{permission_id}   permissions.update
+DELETE /auth/api/admin/permissions/{permission_id}   permissions.delete
+
+Crear o actualizar rol:
+
+{
+  "name": "operador"
+}
+
+Crear o actualizar permiso:
+
+{
+  "name": "prestamo.read"
+}
+
+Los nombres se normalizan a minúsculas. Un permiso debe contener un punto.
+
+Sesiones:
+
+GET    /auth/api/admin/sessions                      sessions.read
+DELETE /auth/api/admin/sessions/{session_id}         sessions.revoke
+
+Respuesta del listado:
+
+[
+  {
+    "id": "<session_uuid>",
+    "user_id": "<user_uuid>",
+    "email": "user@example.com",
+    "created_at": "<ISO-8601>",
+    "expires_at": "<ISO-8601>"
+  }
+]
+
+Solo se listan refresh tokens activos y no expirados.
+
+Auditoría de autenticación:
+
+GET /auth/api/admin/audit-events                     audit.read
+
+Devuelve como máximo los 100 eventos más recientes:
+
+[
+  {
+    "id": "<event_uuid>",
+    "user_id": "<user_uuid_o_null>",
+    "action": "login",
+    "created_at": "<ISO-8601>"
+  }
+]
+
+Acciones actuales: register, login, login_failed, login_locked, refresh y logout.
+
+
+7. PAGINACION ADMINISTRATIVA
+
+Los listados de usuarios, roles y permisos aceptan:
+
+?page=1&page_size=20&search=texto&sort=name&order=asc
+
+Restricciones:
+
+- page: desde 1.
+- page_size: entre 1 y 100.
+- order: asc o desc.
+- usuarios: sort=email o sort=created_at.
+- roles y permisos: sort=name.
+
+Respuesta:
+
+{
+  "items": [],
+  "page": 1,
+  "page_size": 20,
+  "total": 0,
+  "total_pages": 0
+}
+
+Sesiones y auditoría no usan este contrato de paginación actualmente.
+
+
+8. ERRORES
+
+Errores JSON normalizados:
+
+{
+  "code": "permission_required",
+  "message": "Permission required: users.read",
+  "details": null
+}
+
+Códigos HTTP relevantes:
+
+- 400: JSON, query o UUID malformado; algunos errores heredados de auth.
+- 401: autenticación ausente, inválida, expirada o sesión revocada.
+- 403: permiso requerido no asignado.
+- 404: recurso inexistente.
+- 409: duplicado o recurso con relaciones que impiden eliminarlo.
+- 422: validación de campos o paginación.
+- 500: error interno.
+
+Códigos de extracción:
+
+- invalid_json
+- invalid_query
+- invalid_path
+
+El frontend debe decidir principalmente por status HTTP y usar code para mostrar
+un mensaje específico. No debe depender del texto exacto de message.
+
+
+9. ALMACENAMIENTO DE TOKENS EN EL FRONTEND
+
+- No guardar refresh tokens en localStorage si existe una alternativa segura.
+- Para una aplicación web futura, preferir cookie Secure, HttpOnly y SameSite,
+  pero el contrato actual transporta el refresh token en JSON.
+- Mantener el access token en memoria cuando sea posible.
+- Nunca registrar tokens completos en logs, analytics o reportes de errores.
+- Coordinar una sola operación de refresh si varias peticiones reciben 401 al
+  mismo tiempo.
+
+
+10. SECUENCIA RECOMENDADA
+
+Inicio de sesión:
+
+1. Frontend llama POST /login.
+2. Frontend guarda temporalmente el par de tokens.
+3. Frontend llama GET /me.
+4. Frontend habilita vistas según perms.
+5. Frontend llama al backend contable con el access token.
+6. Backend contable valida JWT y permiso localmente mediante JWKS.
+7. Backend contable resuelve sub en persona_auth.
+
+Renovación:
+
+1. Frontend detecta expiración próxima o recibe un 401.
+2. Frontend llama POST /refresh una sola vez.
+3. Frontend sustituye ambos tokens de forma atómica.
+4. Frontend reintenta una sola vez la petición original.
+
+
+11. SALUD Y PRUEBAS
+
+GET /health/ping
+
+Respuesta HTTP 200 en texto plano:
+
+pong
+
+Este endpoint confirma que el proceso HTTP responde; no prueba PostgreSQL.
+
+Base local de desarrollo:
+
+auth_service_dev
+
+Prueba E2E del servicio auth:
+
+DATABASE_URL=<url_auth_service_dev> \
+cargo test admin_management_end_to_end -- --ignored --nocapture
+
+
+12. LIMITACIONES ACTUALES
+
+- No existe recuperación o cambio de contraseña.
+- No existe verificación de correo.
+- No existe MFA.
+- No existe introspección remota de access tokens; se usa JWKS.
+- Logout revoca el refresh token, no el access token ya emitido.
+- La integración persona_auth se implementará en el servicio contable.
