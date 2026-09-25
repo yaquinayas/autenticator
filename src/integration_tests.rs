@@ -158,6 +158,51 @@ async fn admin_management_end_to_end() {
     .fetch_one(&pool)
     .await
     .unwrap();
+    let session_login_response = test::call_service(
+        &app,
+        test::TestRequest::post()
+            .uri("/auth/api/login")
+            .set_json(json!({"email": target_email, "password": "TemporaryPassword456"}))
+            .to_request(),
+    )
+    .await;
+    let session_login: Value = test::read_body_json(session_login_response).await;
+    let session_refresh_token = session_login["refresh_token"].as_str().unwrap().to_string();
+    let sessions_response = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/auth/api/admin/sessions")
+            .insert_header(("Authorization", bearer.as_str()))
+            .to_request(),
+    )
+    .await;
+    let sessions_status = sessions_response.status();
+    let sessions: Value = test::read_body_json(sessions_response).await;
+    let target_session_id = sessions
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|session| session["user_id"] == user_id)
+        .and_then(|session| session["id"].as_str())
+        .unwrap();
+    let revoke_session_status = test::call_service(
+        &app,
+        test::TestRequest::delete()
+            .uri(&format!("/auth/api/admin/sessions/{target_session_id}"))
+            .insert_header(("Authorization", bearer.as_str()))
+            .to_request(),
+    )
+    .await
+    .status();
+    let revoked_session_refresh_status = test::call_service(
+        &app,
+        test::TestRequest::post()
+            .uri("/auth/api/refresh")
+            .set_json(json!({"refresh_token": session_refresh_token}))
+            .to_request(),
+    )
+    .await
+    .status();
 
     let role_name = format!("e2e_role_{suffix}");
     let response = test::call_service(
@@ -375,6 +420,9 @@ async fn admin_management_end_to_end() {
     assert!(!password_was_exposed);
     assert!(persisted_refresh.0);
     assert!(persisted_refresh.1);
+    assert_eq!(sessions_status, StatusCode::OK);
+    assert_eq!(revoke_session_status, StatusCode::NO_CONTENT);
+    assert_eq!(revoked_session_refresh_status, StatusCode::UNAUTHORIZED);
     assert_eq!(assign_user_role_first, StatusCode::NO_CONTENT);
     assert_eq!(assign_user_role_second, StatusCode::NO_CONTENT);
     assert_eq!(assign_role_permission_first, StatusCode::NO_CONTENT);

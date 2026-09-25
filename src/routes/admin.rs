@@ -3,8 +3,8 @@ use actix_web::web;
 use crate::handlers::admin::{
     assign_role_permission, assign_user_role, create_permission, create_role, create_user,
     delete_permission, delete_role, delete_user, get_permission, get_role, get_user,
-    list_permissions, list_roles, list_users, remove_role_permission, remove_user_role,
-    update_permission, update_role,
+    list_permissions, list_roles, list_sessions, list_users, remove_role_permission,
+    remove_user_role, revoke_session, update_permission, update_role,
 };
 
 pub fn config(cfg: &mut web::ServiceConfig) {
@@ -14,6 +14,8 @@ pub fn config(cfg: &mut web::ServiceConfig) {
             .service(create_user)
             .service(get_user)
             .service(delete_user)
+            .service(list_sessions)
+            .service(revoke_session)
             .service(assign_user_role)
             .service(remove_user_role)
             .service(list_roles)

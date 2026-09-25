@@ -12,9 +12,31 @@ use crate::{
         },
         user::{CreateUserRequest, UserSummary},
     },
-    repository::{rbac, user},
+    repository::{rbac, session, user},
     utils::hash::hash_password,
 };
+
+#[get("/sessions")]
+pub async fn list_sessions(
+    auth: AuthUser,
+    pool: web::Data<PgPool>,
+) -> Result<HttpResponse, ApiError> {
+    auth.require_permission("sessions.read")?;
+    Ok(HttpResponse::Ok().json(session::list_active(pool.get_ref()).await?))
+}
+
+#[delete("/sessions/{session_id}")]
+pub async fn revoke_session(
+    auth: AuthUser,
+    pool: web::Data<PgPool>,
+    path: web::Path<Uuid>,
+) -> Result<HttpResponse, ApiError> {
+    auth.require_permission("sessions.revoke")?;
+    if !session::revoke(pool.get_ref(), path.into_inner()).await? {
+        return Err(ApiError::not_found("session_not_found", "Active session"));
+    }
+    Ok(HttpResponse::NoContent().finish())
+}
 
 struct PageParams {
     page: u32,
