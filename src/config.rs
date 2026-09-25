@@ -17,6 +17,8 @@ pub struct AppConfig {
     pub jwt_expiration_seconds: i64,
     pub jwt_refresh_expiration_seconds: i64,
     pub service_name: String,
+    pub login_max_failed_attempts: i32,
+    pub login_lock_seconds: i64,
     //pub jwt_secret: String,
     pub jwt_keys: JwtKeyConfig,
 }
@@ -49,6 +51,14 @@ impl AppConfig {
                 .parse()
                 .expect("JWT_REF_EXP_SECONDS must be a number"),
             service_name: env::var("SERVICE_NAME").unwrap_or_else(|_| "authService".into()),
+            login_max_failed_attempts: env::var("LOGIN_MAX_FAILED_ATTEMPTS")
+                .unwrap_or_else(|_| "5".into())
+                .parse()
+                .expect("LOGIN_MAX_FAILED_ATTEMPTS must be a number"),
+            login_lock_seconds: env::var("LOGIN_LOCK_SECONDS")
+                .unwrap_or_else(|_| "900".into())
+                .parse()
+                .expect("LOGIN_LOCK_SECONDS must be a number"),
         }
     }
 }

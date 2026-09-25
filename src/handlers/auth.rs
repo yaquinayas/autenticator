@@ -1,5 +1,6 @@
 use actix_web::error::ErrorInternalServerError;
 use actix_web::{HttpResponse, Responder, get, post, web};
+use chrono::{Duration, Utc};
 use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -107,7 +108,7 @@ pub async fn login(
     tracing::info!("Login attempt");
     let req = payload.into_inner();
     let row: Option<User> = sqlx::query_as::<_, User>(
-        "SELECT id, email, password_hash, created_at FROM users WHERE email = $1",
+        "SELECT id, email, password_hash, created_at, failed_attempts, locked_until FROM users WHERE email = $1",
     )
     .bind(&req.email)
     .fetch_optional(pool.get_ref())
@@ -121,9 +122,34 @@ pub async fn login(
         Some(u) => u,
         None => return Ok(HttpResponse::Unauthorized().body("Invalid email or password")),
     };
-    if !verify_password(&req.password, &user.password_hash) {
+    if user.locked_until.is_some_and(|until| until > Utc::now()) {
+        audit::record(pool.get_ref(), user.id, "login_locked")
+            .await
+            .map_err(ErrorInternalServerError)?;
         return Ok(HttpResponse::Unauthorized().body("Invalid email or password"));
     }
+    if !verify_password(&req.password, &user.password_hash) {
+        let next_attempts = user.failed_attempts.saturating_add(1);
+        let locked_until = should_lock(next_attempts, cfg.login_max_failed_attempts)
+            .then(|| Utc::now() + Duration::seconds(cfg.login_lock_seconds));
+        sqlx::query("UPDATE users SET failed_attempts = $2, locked_until = $3 WHERE id = $1")
+            .bind(user.id)
+            .bind(next_attempts)
+            .bind(locked_until)
+            .execute(pool.get_ref())
+            .await
+            .map_err(ErrorInternalServerError)?;
+        audit::record(pool.get_ref(), user.id, "login_failed")
+            .await
+            .map_err(ErrorInternalServerError)?;
+        return Ok(HttpResponse::Unauthorized().body("Invalid email or password"));
+    }
+
+    sqlx::query("UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = $1")
+        .bind(user.id)
+        .execute(pool.get_ref())
+        .await
+        .map_err(ErrorInternalServerError)?;
 
     let perms = rbac::get_permission_for_user(pool.get_ref(), &user.id)
         .await
@@ -140,6 +166,10 @@ pub async fn login(
         .map_err(ErrorInternalServerError)?;
 
     Ok(HttpResponse::Ok().json(auth_response(&cfg, tokens)))
+}
+
+fn should_lock(failed_attempts: i32, maximum: i32) -> bool {
+    maximum > 0 && failed_attempts >= maximum
 }
 
 #[post("/refresh")]
@@ -268,4 +298,17 @@ where
 #[get("/.well-known/jwks.json")]
 pub async fn jwks() -> impl Responder {
     HttpResponse::Ok().json(current_jwks())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_lock;
+
+    #[test]
+    fn account_locks_at_configured_attempt() {
+        assert!(!should_lock(4, 5));
+        assert!(should_lock(5, 5));
+        assert!(should_lock(6, 5));
+        assert!(!should_lock(1, 0));
+    }
 }
