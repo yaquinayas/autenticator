@@ -16,6 +16,8 @@
 !/migracionBd/202609250005_auth_audit.down.sql
 !/migracionBd/202609250006_login_lockout.up.sql
 !/migracionBd/202609250006_login_lockout.down.sql
+!/migracionBd/202609250007_accounting_permissions.up.sql
+!/migracionBd/202609250007_accounting_permissions.down.sql
 # Ignorar binarios generados
 **/*.rs.bk
 **/*.exe
