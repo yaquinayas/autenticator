@@ -8,6 +8,7 @@ use crate::config::AppConfig;
 use crate::middleware::auth::AuthUser;
 use crate::models::auth::{AuthResponse, LoginRequest, RefreshRequest, RegisterRequest};
 use crate::models::user::User;
+use crate::repository::audit;
 use crate::repository::rbac;
 use crate::utils::{
     hash::hash_password, hash::verify_password, jwt::create_token_pair, jwt::current_jwks,
@@ -90,6 +91,9 @@ pub async fn register(
     let tokens = create_token_pair(&cfg, &id.to_string(), &req.email, &perms)
         .map_err(ErrorInternalServerError)?;
     persist_refresh_token(pool.get_ref(), id, &tokens.refresh_token).await?;
+    audit::record(pool.get_ref(), id, "register")
+        .await
+        .map_err(ErrorInternalServerError)?;
 
     Ok(HttpResponse::Ok().json(auth_response(&cfg, tokens)))
 }
@@ -131,6 +135,9 @@ pub async fn login(
     let tokens = create_token_pair(&cfg, &user.id.to_string(), &user.email, &perms)
         .map_err(ErrorInternalServerError)?;
     persist_refresh_token(pool.get_ref(), user.id, &tokens.refresh_token).await?;
+    audit::record(pool.get_ref(), user.id, "login")
+        .await
+        .map_err(ErrorInternalServerError)?;
 
     Ok(HttpResponse::Ok().json(auth_response(&cfg, tokens)))
 }
@@ -183,6 +190,9 @@ pub async fn refresh(
         .await
         .map_err(ErrorInternalServerError)?;
     persist_refresh_token(&mut *tx, user_id, &tokens.refresh_token).await?;
+    audit::record(&mut *tx, user_id, "refresh")
+        .await
+        .map_err(ErrorInternalServerError)?;
     tx.commit().await.map_err(ErrorInternalServerError)?;
 
     Ok(HttpResponse::Ok().json(auth_response(&cfg, tokens)))
@@ -200,14 +210,19 @@ pub async fn logout(
     let user_id = Uuid::parse_str(&claims.sub)
         .map_err(|_| actix_web::error::ErrorUnauthorized("Invalid refresh token"))?;
 
+    let mut tx = pool.begin().await.map_err(ErrorInternalServerError)?;
     sqlx::query(
         "UPDATE refresh_tokens SET is_revoked = true WHERE user_id = $1 AND token_hash = encode(digest($2, 'sha256'), 'hex') AND is_revoked = false",
     )
     .bind(user_id)
     .bind(&req.refresh_token)
-    .execute(pool.get_ref())
+    .execute(&mut *tx)
     .await
     .map_err(ErrorInternalServerError)?;
+    audit::record(&mut *tx, user_id, "logout")
+        .await
+        .map_err(ErrorInternalServerError)?;
+    tx.commit().await.map_err(ErrorInternalServerError)?;
 
     Ok(HttpResponse::NoContent().finish())
 }

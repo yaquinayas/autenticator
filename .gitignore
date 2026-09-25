@@ -12,6 +12,8 @@
 !/migracionBd/202609250003_refresh_token_hash_index.down.sql
 !/migracionBd/202609250004_session_permissions.up.sql
 !/migracionBd/202609250004_session_permissions.down.sql
+!/migracionBd/202609250005_auth_audit.up.sql
+!/migracionBd/202609250005_auth_audit.down.sql
 # Ignorar binarios generados
 **/*.rs.bk
 **/*.exe

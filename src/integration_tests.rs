@@ -339,6 +339,23 @@ async fn admin_management_end_to_end() {
     )
     .await
     .status();
+    let audit_response = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/auth/api/admin/audit-events")
+            .insert_header(("Authorization", bearer.as_str()))
+            .to_request(),
+    )
+    .await;
+    let audit_status = audit_response.status();
+    let audit_events: Value = test::read_body_json(audit_response).await;
+    let audited_actions: Vec<&str> = audit_events
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|event| event["user_id"] == user_id)
+        .filter_map(|event| event["action"].as_str())
+        .collect();
 
     let conflict = test::call_service(
         &app,
@@ -435,6 +452,10 @@ async fn admin_management_end_to_end() {
     assert_eq!(old_refresh_status, StatusCode::UNAUTHORIZED);
     assert_eq!(logout_status, StatusCode::NO_CONTENT);
     assert_eq!(logged_out_refresh_status, StatusCode::UNAUTHORIZED);
+    assert_eq!(audit_status, StatusCode::OK);
+    assert!(audited_actions.contains(&"login"));
+    assert!(audited_actions.contains(&"refresh"));
+    assert!(audited_actions.contains(&"logout"));
     assert_eq!(conflict, StatusCode::CONFLICT);
     assert_eq!(remove_role_permission_first, StatusCode::NO_CONTENT);
     assert_eq!(remove_role_permission_second, StatusCode::NO_CONTENT);

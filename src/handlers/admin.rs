@@ -12,9 +12,18 @@ use crate::{
         },
         user::{CreateUserRequest, UserSummary},
     },
-    repository::{rbac, session, user},
+    repository::{audit, rbac, session, user},
     utils::hash::hash_password,
 };
+
+#[get("/audit-events")]
+pub async fn list_audit_events(
+    auth: AuthUser,
+    pool: web::Data<PgPool>,
+) -> Result<HttpResponse, ApiError> {
+    auth.require_permission("audit.read")?;
+    Ok(HttpResponse::Ok().json(audit::list(pool.get_ref()).await?))
+}
 
 #[get("/sessions")]
 pub async fn list_sessions(

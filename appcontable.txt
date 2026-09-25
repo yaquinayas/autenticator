@@ -9,6 +9,8 @@
 // - rol/persona_rol expresan roles de negocio (SOCIO, PRESTATARIO, PRESTAMISTA).
 //   No equivalen a auth.roles, que controla permisos de acceso a las APIs.
 // - Los servicios se vinculan por auth_user_id sin FK entre bases de datos.
+// - authserviceb conserva sus propios eventos de acceso y sesión. La tabla
+//   auditoria de este modelo registra exclusivamente acciones contables.
 // - Un backfill crea o enlaza cuentas mediante un proceso controlado; no copia
 //   la tabla persona dentro de la base de autenticación.
 
@@ -359,4 +361,3 @@ VALIDACIÓN DE RECOMENDACIONES
   - Asegurar índices para búsquedas frecuentes: `usuario_sistema(username)`, `usuario_sistema(email)`, `usuario_roles(id_usuario)`.
 
 Si estás de acuerdo, ya generé un `roadmapSupportContable.txt` por sprints y el DDL `squema_sup_contable.sql` para el servicio de autenticación.
-
