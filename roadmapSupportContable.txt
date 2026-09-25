@@ -1,0 +1,54 @@
+Sprint 1 (1 week)
+[AUTH COMPLETADO / CONTABLE PENDIENTE]
+- Crear tabla `usuario_sistema` y `usuario_roles` + índices.
+- Crear tabla `roles_sistema`, `permiso`, `role_permiso`.
+- Migración inicial y backfill mínimo (mapear `persona` -> `usuario_sistema` para cuentas seleccionadas).
+- Entregable: migraciones aplicadas + script de backfill de ejemplo.
+
+Sprint 2 (1 week)
+[COMPLETADO]
+- Implementar endpoints básicos de auth en `authserviceb`: `POST /login`, `POST /refresh`, `GET /me`, `POST /logout`.
+- Generación de JWTs (configuración de claves) y almacenamiento de `refresh_tokens`.
+- Tests unitarios para login/refresh.
+- Entregable: endpoints funcionando en dev, pruebas básicas.
+
+Sprint 3 (1 week)
+[AUTH COMPLETADO / INTEGRACION CONTABLE PENDIENTE]
+- Implementar RBAC: endpoints para CRUD de roles y permisos, asignación de roles a usuarios.
+- Middleware/authz para la API contable que valide permisos del token (claims o introspección).
+- Entregable: middleware integrado en rutas contables y ejemplos de policies.
+
+Sprint 4 (1 week)
+[AUTH COMPLETADO / AUDITORIA CONTABLE PENDIENTE]
+- Auditoría y trazabilidad: añadir `created_by`/`updated_by` en tablas transaccionales y envío de eventos de auditoría.
+- Endpoint admin para revocar refresh tokens y ver sesiones activas.
+- Entregable: auditoría activa y revocación manual.
+
+Sprint 5 (1 week)
+[PARCIAL: BLOQUEO IMPLEMENTADO; INFRAESTRUCTURA Y MFA PENDIENTES]
+- Seguridad operativa: rotación de claves JWT, integración con secret manager, TLS y rate limiting en login.
+- Hardenings: bloqueo por intentos fallidos, email verification y opción MFA.
+- Entregable: checklist de seguridad y pruebas de penetración básicas.
+
+Sprint 6 (1 week)
+[PARCIAL: DOCUMENTACION AUTH; E2E CONTABLE PENDIENTE]
+- Pruebas de integración: pruebas end-to-end entre `authserviceb` y servicio contable (API protegida).
+- Documentación: endpoints, deployment, runbook para incidentes.
+- Entregable: E2E tests y docs.
+
+Notas sobre prioridad
+- Mínimo viable para lanzamiento: Sprint 1 + Sprint 2 + cambios mínimos de Sprint 3 (middleware de verificación de token).
+- Posterior: RBAC completo, auditoría y operacionales.
+
+Aceptación
+- Cada sprint debe incluir migraciones SQL, tests automatizados y pasos de rollback.
+
+Estado y límites
+- El esquema auth usa nombres en inglés y UUID: users, roles, permissions,
+  user_roles, role_permissions y refresh_tokens.
+- persona pertenece al servicio contable. La asociación se almacena en
+  persona_auth dentro de la base contable, sin FK entre bases.
+- Las migraciones y rollbacks de auth están en migracionBd/.
+- auth_service_dev contiene el esquema aplicado para desarrollo.
+- La integración E2E con contabilidad, TLS administrado y Secret Manager solo
+  pueden cerrarse cuando existan el servicio y la infraestructura destino.

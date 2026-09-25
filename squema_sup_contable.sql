@@ -1,5 +1,8 @@
--- DDL para el servicio de autenticación (PostgreSQL)
--- Esquema mínimo para soportar el servicio contable
+-- DEPRECADO: no aplicar este archivo.
+-- Conservado solo como referencia histórica. El esquema vigente de auth usa
+-- nombres en inglés y UUID y se define mediante migracionBd/*.up.sql.
+-- persona y persona_auth pertenecen al futuro servicio contable; consultar
+-- appcontable.txt y examples/persona_auth_backfill.sql.
 
 CREATE TABLE IF NOT EXISTS usuario_sistema (
     id BIGSERIAL PRIMARY KEY,

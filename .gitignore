@@ -40,3 +40,4 @@
 .envDockerLocal
 *.txt
 !appcontable.txt
+!roadmapSupportContable.txt
